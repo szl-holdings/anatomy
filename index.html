@@ -892,12 +892,34 @@
   the WebGL organ panels render. Honest two-tier labeling; Λ = Conjecture 1.
   ============================================================ -->
 <noscript>
-  <style>#vf-static{display:block!important}</style>
+  <style>
+    html, body { height: auto; min-height: 100%; overflow: visible; }
+    body > :is(canvas, aside, button, .hud, #loader, #vignette, #labels, #tour,
+      #tip, #v8-flow, #v9-tour, #ux-toolbar, #ux-scrim, #ux-tabbar, #v11-holo) {
+      display: none !important;
+    }
+    #vf-static {
+      display: block; position: static; box-sizing: border-box;
+      width: 100%; max-width: 60rem; height: auto;
+      margin: 0 auto; padding: 24px clamp(14px, 4vw, 32px) 48px;
+      overflow: visible; clip: auto; clip-path: none; white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    #vf-static .vf-chip { display: inline-block; white-space: normal; max-width: 100%; }
+    #vf-static .vf-source-links { margin: 0 0 1.25rem; }
+    #vf-static .vf-source-links a { color: var(--nerve); }
+  </style>
 </noscript>
 <div id="vf-static" aria-label="SZL Agent Body v4 — proven-formula instillment (text fallback)">
   <button id="vf-close" aria-label="close text view">× close</button>
   <header class="vf-head">
     <h2>SZL Agent Body v4 — proven formulas instilled in the organs</h2>
+    <noscript>
+      <nav class="vf-source-links" aria-label="Reference links">
+        <a href="https://github.com/szl-holdings/anatomy">Project source</a>
+        · <a href="./live-body.html">Live body view (requires JavaScript)</a>
+      </nav>
+    </noscript>
     <p class="vf-honest">
       <strong>Two honest tiers.</strong>
       <span class="vf-tier-locked">8 LOCKED-proven (kernel-verified)</span> {F1, F4, F7, F11, F12, F18, F19, F22} @ c7c0ba17 —
