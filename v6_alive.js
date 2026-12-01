@@ -85,13 +85,13 @@
 
   /* ---------------- styles ---------------- */
   var css = [
-    '#v6panel{position:fixed;z-index:42;top:0;right:0;height:100%;width:min(460px,94vw);background:linear-gradient(180deg,rgba(8,14,22,.99),rgba(5,9,15,.98));border-left:1px solid rgba(255,255,255,.1);box-shadow:-8px 0 40px rgba(0,0,0,.5);transform:translateX(102%);transition:transform .32s cubic-bezier(.2,.7,.2,1);display:flex;flex-direction:column;pointer-events:auto}',
-    '#v6panel.open{transform:translateX(0)}',
+    '#v6panel{position:fixed;z-index:42;top:0;right:0;height:100%;width:min(460px,94vw);background:linear-gradient(180deg,rgba(8,14,22,.99),rgba(5,9,15,.98));border-left:1px solid rgba(255,255,255,.1);box-shadow:-8px 0 40px rgba(0,0,0,.5);transform:translateX(102%);visibility:hidden;transition:transform .32s cubic-bezier(.2,.7,.2,1),visibility 0s linear .32s;display:flex;flex-direction:column;pointer-events:auto}',
+    '#v6panel.open{transform:translateX(0);visibility:visible;transition-delay:0s}',
     '#v6panel .v6h{padding:20px 22px 14px;border-bottom:1px solid rgba(255,255,255,.1)}',
     '#v6panel .v6h .eyebrow{font-family:var(--font-m,monospace);font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--text-dim,#8aa)}',
     '#v6panel .v6h h2{font-size:20px;font-weight:700;margin:6px 0 0;line-height:1.15}',
     '#v6panel .v6b{padding:16px 22px 90px;overflow:auto;font-size:12.5px;line-height:1.55;color:var(--text,#dfe)}',
-    '#v6panel .v6close{position:absolute;top:14px;right:14px;background:none;border:1px solid rgba(255,255,255,.18);color:var(--text,#dfe);border-radius:8px;width:30px;height:30px;cursor:pointer;font-size:16px;line-height:1}',
+    '#v6panel .v6close{position:absolute;top:14px;right:14px;background:none;border:1px solid rgba(255,255,255,.18);color:var(--text,#dfe);border-radius:8px;width:44px;height:44px;cursor:pointer;font-size:16px;line-height:1}',
     '.v6-chip{font-family:var(--font-m,monospace);font-size:9.5px;letter-spacing:.06em;border:1px solid currentColor;border-radius:6px;padding:1px 6px;white-space:nowrap}',
     '.v6-chip.ok{color:#69f0ae}.v6-chip.bad{color:#ff7eb6}.v6-chip.wait{color:#9ea7c0}.v6-chip.warn{color:#ffd166}',
     '.v6-card{border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:13px 14px;margin:11px 0;background:rgba(255,255,255,.02)}',
@@ -103,21 +103,53 @@
   ].join('\n');
 
   /* ---------------- panel ---------------- */
-  var panel, body;
+  var panel, body, launcher, closeButton, returnFocus;
   function buildPanel() {
     var st = el('style'); st.textContent = css; document.head.appendChild(st);
     panel = el('div'); panel.id = 'v6panel';
+    panel.inert = true;
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-labelledby', 'v6panel-title');
+    panel.setAttribute('aria-hidden', 'true');
     var h = el('div', 'v6h');
     h.appendChild(el('div', 'eyebrow', 'v6 alive-proof layer · verify-then-display'));
-    h.appendChild(el('h2', null, 'Alive-Harness · DSSE-verified in this browser'));
-    var x = el('button', 'v6close', '×'); x.setAttribute('aria-label', 'Close'); x.addEventListener('click', close);
-    h.appendChild(x);
+    var title = el('h2', null, 'Alive-Harness · DSSE-verified in this browser');
+    title.id = 'v6panel-title';
+    h.appendChild(title);
+    closeButton = el('button', 'v6close', '×');
+    closeButton.setAttribute('aria-label', 'Close');
+    closeButton.addEventListener('click', close);
+    h.appendChild(closeButton);
+    panel.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape') { event.stopPropagation(); close(); }
+    });
     body = el('div', 'v6b', '<span class="v6-chip wait">FETCHING…</span> pulling the latest signed harness run…');
     panel.appendChild(h); panel.appendChild(body);
     document.body.appendChild(panel);
   }
-  function open() { panel.classList.add('open'); refresh(); }
-  function close() { panel.classList.remove('open'); }
+  function setExpanded(open) {
+    launcher.setAttribute('aria-expanded', String(open));
+    var menuItem = document.getElementById('ux-m-alive');
+    if (menuItem) menuItem.setAttribute('aria-expanded', String(open));
+  }
+  function open(opener) {
+    returnFocus = opener;
+    panel.inert = false;
+    panel.setAttribute('aria-hidden', 'false');
+    panel.classList.add('open');
+    setExpanded(true);
+    closeButton.focus({preventScroll:true});
+    refresh();
+  }
+  function close() {
+    var restoreFocus = panel.contains(document.activeElement);
+    panel.classList.remove('open');
+    setExpanded(false);
+    if (restoreFocus && returnFocus && returnFocus.isConnected) returnFocus.focus({preventScroll:true});
+    panel.inert = true;
+    panel.setAttribute('aria-hidden', 'true');
+    returnFocus = null;
+  }
 
   function render(state) {
     body.innerHTML = '';
@@ -201,8 +233,19 @@
     var btn = el('button', 'btn', '⛬ alive-proof (v6)');
     btn.id = 'btn-v6-alive';
     btn.title = 'v6 alive-proof layer: latest harness run fetched from the public DSSE-signed sink and signature-verified IN THIS BROWSER (WebCrypto, pinned org key) before display · fail-closed, never a fabricated green light';
+    launcher = btn;
     btn.setAttribute('aria-controls', 'v6panel');
-    btn.addEventListener('click', function () { if (panel.classList.contains('open')) close(); else open(); });
+    setExpanded(false);
+    btn.addEventListener('click', function () {
+      if (!panel.inert) { close(); return; }
+      var opener = btn;
+      var menuItem = document.getElementById('ux-m-alive');
+      if (menuItem && document.activeElement === menuItem) {
+        opener = ['uxt-more', 'ux-more'].map(function (id) { return document.getElementById(id); })
+          .find(function (toggle) { return toggle && toggle.getClientRects().length; }) || btn;
+      }
+      open(opener);
+    });
     if (anchor && anchor.parentNode) anchor.parentNode.appendChild(btn);
     else document.body.appendChild(btn);
   }

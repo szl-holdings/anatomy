@@ -42,13 +42,13 @@
 
   /* ---------------- styles (theme-consistent, inline-CSP-allowed) ---------------- */
   var css = [
-    '#v5panel{position:fixed;z-index:41;top:0;left:0;height:100%;width:min(440px,94vw);background:linear-gradient(180deg,rgba(10,14,26,.99),rgba(6,9,16,.98));border-right:1px solid var(--border,rgba(255,255,255,.1));box-shadow:8px 0 40px rgba(0,0,0,.5);transform:translateX(-102%);transition:transform .32s cubic-bezier(.2,.7,.2,1);display:flex;flex-direction:column;pointer-events:auto}',
-    '#v5panel.open{transform:translateX(0)}',
+    '#v5panel{position:fixed;z-index:41;top:0;left:0;height:100%;width:min(440px,94vw);background:linear-gradient(180deg,rgba(10,14,26,.99),rgba(6,9,16,.98));border-right:1px solid var(--border,rgba(255,255,255,.1));box-shadow:8px 0 40px rgba(0,0,0,.5);transform:translateX(-102%);visibility:hidden;transition:transform .32s cubic-bezier(.2,.7,.2,1),visibility 0s linear .32s;display:flex;flex-direction:column;pointer-events:auto}',
+    '#v5panel.open{transform:translateX(0);visibility:visible;transition-delay:0s}',
     '#v5panel .v5ph{padding:20px 22px 14px;border-bottom:1px solid var(--border,rgba(255,255,255,.1));position:sticky;top:0;background:rgba(8,11,20,.96)}',
     '#v5panel .v5ph .eyebrow{font-family:var(--font-m,monospace);font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--text-dim,#8aa)}',
     '#v5panel .v5ph h2{font-size:21px;font-weight:700;margin:6px 0 0;line-height:1.1}',
     '#v5panel .v5pb{padding:16px 22px 90px;overflow:auto}',
-    '#v5panel .v5close{position:absolute;top:14px;right:14px;background:none;border:1px solid var(--border,rgba(255,255,255,.18));color:var(--text,#dfe);border-radius:8px;width:30px;height:30px;cursor:pointer;font-size:16px;line-height:1}',
+    '#v5panel .v5close{position:absolute;top:14px;right:14px;background:none;border:1px solid var(--border,rgba(255,255,255,.18));color:var(--text,#dfe);border-radius:8px;width:44px;height:44px;cursor:pointer;font-size:16px;line-height:1}',
     '.v5-chip{font-family:var(--font-m,monospace);font-size:9.5px;letter-spacing:.06em;border:1px solid currentColor;border-radius:6px;padding:1px 6px;white-space:nowrap}',
     '.v5-chip.live{color:#5ad1ff}.v5-chip.down{color:#ff7eb6}.v5-chip.partial{color:#ffd166}.v5-chip.roadmap{color:#9ea7c0}.v5-chip.modeled{color:#c9a0ff}.v5-chip.locked{color:#ffd166}',
     '.v5-card{border:1px solid var(--border,rgba(255,255,255,.12));border-radius:12px;padding:13px 14px;margin:11px 0;background:rgba(255,255,255,.02)}',
@@ -74,6 +74,8 @@
 
   /* ---------------- shared left panel ---------------- */
   var panel = el('div',{id:'v5panel','aria-hidden':'true',role:'dialog','aria-label':'v5 overlay'});
+  panel.inert = true;
+  var panelOpener = null;
   var head  = el('div',{class:'v5ph'});
   var eyebrow = el('div',{class:'eyebrow'},'SZL Agent Body · v5 (evolves v4)');
   var titleEl = el('h2',null,'');
@@ -83,13 +85,27 @@
   panel.appendChild(head); panel.appendChild(body);
   document.body.appendChild(panel);
   var openView=null;
-  function closePanel(){ panel.classList.remove('open'); panel.setAttribute('aria-hidden','true'); openView=null; syncButtons(); }
+  function closePanel(){
+    var restoreFocus = panel.contains(document.activeElement);
+    panel.classList.remove('open');
+    if (restoreFocus && panelOpener && panelOpener.isConnected) panelOpener.focus({preventScroll:true});
+    panel.inert = true;
+    panel.setAttribute('aria-hidden','true');
+    openView = null;
+    panelOpener = null;
+    syncButtons();
+  }
   closeBtn.addEventListener('click',closePanel);
   document.addEventListener('keydown',function(e){ if(e.key==='Escape' && panel.classList.contains('open')) closePanel(); });
-  function openPanel(view,title,render){
+  function openPanel(view,title,render,opener){
     if(openView===view){ closePanel(); return; }
     openView=view; titleEl.textContent=title; body.innerHTML='<div class="v5-sub">loading live data…</div>';
-    panel.classList.add('open'); panel.setAttribute('aria-hidden','false'); panel.scrollTop=0;
+    panelOpener = opener;
+    panel.inert = false;
+    panel.setAttribute('aria-hidden','false');
+    panel.classList.add('open');
+    panel.scrollTop = 0;
+    closeBtn.focus({preventScroll:true});
     syncButtons();
     try{ render(body); }catch(err){ body.innerHTML='<div class="v5-note"><div class="nh">error</div>'+esc(String(err))+'</div>'; }
   }
@@ -185,7 +201,7 @@
   /* ===================================================================
      3a. Ledger bloodstream counter (live) + 3b. buyer-verifiable receipt
      =================================================================== */
-  var bloodHUD = el('div',{id:'v5-blood',title:'Receipt ledger count — source-reported only; click to inspect and verify offline.','role':'button','tabindex':'0','data-evidence':'unavailable'},
+  var bloodHUD = el('div',{id:'v5-blood',title:'Receipt ledger count — source-reported only; click to inspect and verify offline.','role':'button','tabindex':'0','aria-controls':'v5panel','aria-expanded':'false','data-evidence':'unavailable'},
     '<span class="bdot" aria-hidden="true"></span><span id="v5-blood-txt" role="status" aria-live="polite">ledger · awaiting source</span>');
   document.body.appendChild(bloodHUD);
   function refreshBlood(){
@@ -204,7 +220,7 @@
       document.getElementById('v5-blood-txt').textContent='bloodstream · UNREACHABLE · no verified pulse';
     });
   }
-  bloodHUD.addEventListener('click',function(){ openPanel('ledger','Receipt bloodstream — unified ledger',renderLedger); });
+  bloodHUD.addEventListener('click',function(){ openPanel('ledger','Receipt bloodstream — unified ledger',renderLedger,bloodHUD); });
   bloodHUD.addEventListener('keydown',function(e){ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); bloodHUD.click(); } });
 
   function renderLedger(b){
@@ -411,8 +427,8 @@
     {id:'btn-v5-physics',   view:'physics',   title:'yarqa CFD + thermal PINN (MODELED)', render:renderPhysics},
     {id:'btn-v5-stack',     view:'stack',     title:'SUBSTRATE — GPU-Sovereign Stack', render:renderStack}
   ];
-  function syncButtons(){ BTNS.forEach(function(cfg){ var btn=document.getElementById(cfg.id); if(btn){ var on=openView===cfg.view; btn.classList.toggle('active',on); btn.setAttribute('aria-expanded',on?'true':'false'); } }); }
-  function wireButtons(){ BTNS.forEach(function(cfg){ var btn=document.getElementById(cfg.id); if(btn) btn.addEventListener('click',function(){ openPanel(cfg.view,cfg.title,cfg.render); }); }); }
+  function syncButtons(){ bloodHUD.setAttribute('aria-expanded', String(openView==='ledger')); BTNS.forEach(function(cfg){ var btn=document.getElementById(cfg.id); if(btn){ var on=openView===cfg.view; btn.classList.toggle('active',on); btn.setAttribute('aria-expanded',on?'true':'false'); } }); }
+  function wireButtons(){ BTNS.forEach(function(cfg){ var btn=document.getElementById(cfg.id); if(btn) btn.addEventListener('click',function(){ openPanel(cfg.view,cfg.title,cfg.render,btn); }); }); }
 
   /* ---------------- init ---------------- */
   function init(){ wireButtons(); refreshBlood(); setInterval(refreshBlood, 30000); }

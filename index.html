@@ -1568,6 +1568,7 @@
       <div id="ux-more-menu" role="menu" aria-label="More actions">
         <button class="uxm" id="ux-m-trust" role="menuitem" type="button">◈ Trust &amp; proof</button>
         <button class="uxm" id="ux-m-atlas" role="menuitem" type="button">⎙ Formula atlas</button>
+        <button class="uxm" id="ux-m-alive" role="menuitem" type="button" aria-controls="v6panel" aria-expanded="false">Signed harness run</button>
         <button class="uxm" id="ux-m-vital" role="menuitem" type="button">◈ Vital tour</button>
         <button class="uxm" id="ux-m-flow" role="menuitem" type="button">♥ Watch a decision flow</button>
         <button class="uxm" id="ux-m-gpd" role="menuitem" type="button">◆ GPD lens</button>
@@ -1805,6 +1806,7 @@
       var det=document.querySelector('#honesty .ux-details'); if(det){ det.open=true; det.scrollIntoView({block:'nearest'}); }
     });
     menuAct('ux-m-atlas','btn-atlas');
+    menuAct('ux-m-alive','btn-v6-alive');
     menuAct('ux-m-vital','v9-tour-btn');
     menuAct('ux-m-flow', function(){ click('v8-flow-fab'); });
     menuAct('ux-m-gpd','btn-gpd');
