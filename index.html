@@ -107,9 +107,11 @@
   #hint{bottom:72px;left:50%;transform:translateX(-50%);font-family:var(--font-m);font-size:10.5px;color:var(--text-dim);letter-spacing:.06em;text-align:center}
 
   /* ============ ORGAN PANEL ============ */
+  :is(#panel, #atlas, #forecast, #qbio)[inert]{visibility:hidden}
+  :is(#panel, #atlas, #forecast, #qbio):not([inert]){transition-duration:.46s, 0s}
   #panel{position:fixed;z-index:40;top:0;right:0;height:100%;width:min(460px,94vw);
     background:linear-gradient(180deg,var(--surface-2),rgba(8,11,22,.97));backdrop-filter:blur(26px);
-    border-left:1px solid var(--border-strong);transform:translateX(102%);transition:transform .46s cubic-bezier(.16,1,.3,1);
+    border-left:1px solid var(--border-strong);transform:translateX(102%);transition:transform .46s cubic-bezier(.16,1,.3,1), visibility .46s;
     overflow-y:auto;overscroll-behavior:contain;box-shadow:-40px 0 100px rgba(0,0,0,.6)}
   #panel.open{transform:translateX(0)}
   #panel .ph{position:sticky;top:0;z-index:2;padding:24px 26px 16px;background:linear-gradient(180deg,rgba(13,17,32,.99),rgba(13,17,32,.84));border-bottom:1px solid var(--border)}
@@ -363,7 +365,7 @@
   #atlas{position:fixed;z-index:42;top:0;right:0;height:100%;width:min(520px,96vw);
     background:linear-gradient(180deg,var(--surface-2),rgba(8,11,22,.98));backdrop-filter:blur(26px);
     border-left:1px solid var(--border-strong);transform:translateX(102%);
-    transition:transform .46s cubic-bezier(.16,1,.3,1);overflow:hidden;display:flex;flex-direction:column;
+    transition:transform .46s cubic-bezier(.16,1,.3,1), visibility .46s;overflow:hidden;display:flex;flex-direction:column;
     box-shadow:-40px 0 100px rgba(0,0,0,.6)}
   #atlas.open{transform:translateX(0)}
   #atlas .at-head{position:sticky;top:0;z-index:2;padding:22px 24px 14px;
@@ -416,7 +418,7 @@
   #forecast{position:fixed;z-index:41;top:0;right:0;height:100%;width:min(520px,96vw);
     background:linear-gradient(180deg,var(--surface-2),rgba(8,11,22,.98));backdrop-filter:blur(26px);
     border-left:1px solid var(--border-strong);transform:translateX(102%);
-    transition:transform .46s cubic-bezier(.16,1,.3,1);overflow-y:auto;overscroll-behavior:contain;
+    transition:transform .46s cubic-bezier(.16,1,.3,1), visibility .46s;overflow-y:auto;overscroll-behavior:contain;
     box-shadow:-40px 0 100px rgba(0,0,0,.6)}
   #forecast.open{transform:translateX(0)}
   #forecast .fc-head{position:sticky;top:0;z-index:2;padding:22px 24px 14px;
@@ -452,7 +454,7 @@
   #qbio{position:fixed;z-index:42;top:0;right:0;height:100%;width:min(540px,96vw);
     background:linear-gradient(180deg,var(--surface-2),rgba(8,11,22,.98));backdrop-filter:blur(26px);
     border-left:1px solid var(--border-strong);transform:translateX(102%);
-    transition:transform .46s cubic-bezier(.16,1,.3,1);overflow-y:auto;overscroll-behavior:contain;
+    transition:transform .46s cubic-bezier(.16,1,.3,1), visibility .46s;overflow-y:auto;overscroll-behavior:contain;
     box-shadow:-40px 0 100px rgba(0,0,0,.6);display:flex;flex-direction:column}
   #qbio.open{transform:translateX(0)}
   #qbio .qb-head{position:sticky;top:0;z-index:2;padding:22px 24px 14px;
@@ -1449,7 +1451,7 @@
   </div>
 
   <!-- ============ v5 FORMULA ATLAS (additive) ============ -->
-  <aside id="atlas" aria-hidden="true" aria-label="Formula Atlas">
+  <aside id="atlas" inert aria-hidden="true" aria-label="Formula Atlas">
     <div class="at-head">
       <button class="at-close" id="atlas-close" aria-label="close formula atlas">×</button>
       <div class="at-eyebrow">data.js · single source of truth</div>
@@ -1465,7 +1467,7 @@
   </aside>
 
   <!-- ============ v5 FORECAST OVERLAY (honest, additive) ============ -->
-  <aside id="forecast" aria-hidden="true" aria-label="Proof-maturity forecast">
+  <aside id="forecast" inert aria-hidden="true" aria-label="Proof-maturity forecast">
     <div class="fc-head">
       <button class="at-close" id="forecast-close" aria-label="close forecast">×</button>
       <div class="fc-eyebrow">transparency forecast · not a fabricated metric</div>
@@ -1476,7 +1478,7 @@
   </aside>
 
   <!-- ============ v5 QUANTUM-BIO LAYER panel (additive) ============ -->
-  <aside id="qbio" aria-hidden="true" aria-label="Quantum-Bio Layer (v5)">
+  <aside id="qbio" inert aria-hidden="true" aria-label="Quantum-Bio Layer (v5)">
     <div class="qb-head">
       <button class="at-close" id="qbio-close" aria-label="close quantum-bio layer">×</button>
       <div class="qb-eyebrow">verified model · mirrors a11oy /api/a11oy/v1/qbio</div>
@@ -1487,7 +1489,7 @@
   </aside>
 
   <!-- Organ panel -->
-  <aside id="panel" aria-hidden="true">
+  <aside id="panel" inert aria-hidden="true">
     <button class="close" id="panel-close" aria-label="close">×</button>
     <div class="ph">
       <div class="sys-pill" id="p-sys"></div>
@@ -1728,7 +1730,10 @@
     function closeAllSheets(){
       Object.keys(SHEETS).forEach(function(k){ try{SHEETS[k].close();}catch(e){} });
       // also close app drawers
-      ['panel','atlas','forecast','qbio'].forEach(function(id){ var e=$(id); if(e) e.classList.remove('open'); });
+      ['panel','atlas','forecast','qbio'].forEach(function(id){
+        var drawer=$(id), close=$(id+'-close');
+        if(drawer && close && drawer.classList.contains('open')) close.click();
+      });
       // stop tours
       openKey=null;
       scrim(false);
