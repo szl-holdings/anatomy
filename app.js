@@ -2777,6 +2777,7 @@
         say:()=> (LIVE.online && LIVE.lambda!=null) ? ('Λ-v5 closure λ='+LIVE.lambda.toFixed(4)+' · '+(LIVE.closure_ok?'execute':'recharge')+' · the body is ALIVE and self-updating.') : 'Λ-v5 PROPOSED engineering gate (offline) · the body breathes on live telemetry.' }
     ];
     let vtour = { on:false, i:0, t:0, dwell: REDUCED?5.0:10.0, total:0 };
+    let vtourHideT=null;
     function vtourShow(stop){
       const nameEl = el('v9-tour-name'), bodyEl = el('v9-tour-body'), progEl = el('v9-tour-prog');
       if(nameEl) nameEl.textContent = stop.title;
@@ -2801,7 +2802,7 @@
     }
     function startVtour(){
       vtour.on = true; vtour.total = 0;
-      const card = el('v9-tour'); if(card) card.classList.add('show');
+      const card = el('v9-tour'); if(card){ if(vtourHideT){ clearTimeout(vtourHideT); vtourHideT=null; } card.style.display='block'; void card.offsetWidth; card.classList.add('show'); }
       const b = el('v9-tour-btn'); if(b){ b.classList.add('active'); b.setAttribute('aria-pressed','true'); }
       // stop the v5 idle auto-rotate so the cinematic camera owns the frame
       try{ if(typeof autoRotate!=='undefined'){ autoRotate=false; const rb=el('btn-rotate'); if(rb) rb.classList.remove('active'); } }catch(e){}
@@ -2809,7 +2810,7 @@
     }
     function stopVtour(){
       vtour.on = false;
-      const card = el('v9-tour'); if(card) card.classList.remove('show');
+      const card = el('v9-tour'); if(card){ card.classList.remove('show'); if(vtourHideT){ clearTimeout(vtourHideT); } vtourHideT=setTimeout(function(){ if(!vtour.on){ card.style.display='none'; } vtourHideT=null; }, 520); }
       const b = el('v9-tour-btn'); if(b){ b.classList.remove('active'); b.setAttribute('aria-pressed','false'); }
     }
     function tickVtour(dt){
@@ -2950,7 +2951,7 @@
       const add=(grp,kind)=>{
         const d=document.createElement('div');
         d.style.cssText='position:absolute;transform:translate(-50%,-150%);font:600 10px/1.3 ui-monospace,Menlo,monospace;'+
-          'letter-spacing:.04em;white-space:nowrap;padding:2px 7px;border-radius:7px;opacity:0;transition:opacity .25s;'+
+          'letter-spacing:.04em;white-space:nowrap;padding:2px 7px;border-radius:7px;display:none;opacity:0;transition:opacity .25s;'+
           'background:rgba(6,10,18,.72);border:1px solid rgba(120,140,180,.28)';
         const col = kind==='council' ? '#c9adff' : '#ffd98a';
         d.innerHTML='<span style="color:'+col+'">'+grp.userData.label+'</span>'+
@@ -2965,12 +2966,12 @@
       const w=innerWidth,h=innerHeight;
       v10labels.forEach(L=>{
         const show=(mode==='council'&&L.kind==='council')||(mode==='estate'&&L.kind==='estate');
-        if(!show){ L.div.style.opacity='0'; return; }
+        if(!show){ L.div.style.opacity='0'; L.div.style.display='none'; return; }
         L.grp.getWorldPosition(_wp); _wp.project(camera);
-        if(_wp.z>1){ L.div.style.opacity='0'; return; }
+        if(_wp.z>1){ L.div.style.opacity='0'; L.div.style.display='none'; return; }
         const x=(_wp.x*0.5+0.5)*w, y=(-_wp.y*0.5+0.5)*h;
-        if(x<0||x>w||y<44||y>h-84){ L.div.style.opacity='0'; return; }
-        L.div.style.left=x+'px'; L.div.style.top=y+'px'; L.div.style.opacity='0.96';
+        if(x<0||x>w||y<44||y>h-84){ L.div.style.opacity='0'; L.div.style.display='none'; return; }
+        L.div.style.display='block'; L.div.style.left=x+'px'; L.div.style.top=y+'px'; L.div.style.opacity='0.96';
       });
     }
 

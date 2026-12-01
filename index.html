@@ -186,7 +186,7 @@
 
   /* ============ STATIC VERIFICATION / NO-JS FALLBACK ============ */
   #vf-static{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
-    clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
+    clip:rect(0 0 0 0);clip-path:inset(50%);white-space:normal;border:0}
   body.nojs #vf-static, #vf-static.show{position:fixed;inset:0;z-index:80;width:auto;height:auto;
     margin:0;padding:28px 22px 80px;overflow-y:auto;white-space:normal;clip:auto;clip-path:none;
     background:linear-gradient(180deg,#0a0e1a,#05070d);color:var(--text);font-family:var(--font-d)}
@@ -670,11 +670,11 @@
   /* cinematic vital-tour launcher button (eyebrow row) */
   #v9-tour-btn.active{color:var(--heart);border-color:rgba(255,93,143,.5);background:rgba(255,93,143,.1)}
   /* vital tour narration card */
-  #v9-tour{position:fixed;z-index:44;left:50%;bottom:118px;transform:translateX(-50%) translateY(20px);
+  #v9-tour{display:none;position:fixed;z-index:44;left:50%;bottom:118px;transform:translateX(-50%) translateY(20px);
     width:min(440px,90vw);border:1px solid rgba(255,93,143,.4);border-radius:var(--radius);background:var(--surface-2);
     backdrop-filter:blur(var(--blur));box-shadow:0 14px 44px rgba(0,0,0,.55);padding:14px 16px;opacity:0;pointer-events:none;
     transition:transform .46s cubic-bezier(.16,1,.3,1),opacity .3s ease}
-  #v9-tour.show{opacity:1;transform:translateX(-50%) translateY(0);pointer-events:auto}
+  #v9-tour.show{display:block;opacity:1;transform:translateX(-50%) translateY(0);pointer-events:auto}
   #v9-tour .v9-tour-top{display:flex;align-items:center;gap:9px;margin-bottom:6px}
   #v9-tour .v9-tour-eyebrow{font-family:var(--font-m);font-size:9px;letter-spacing:.14em;text-transform:uppercase;color:var(--heart)}
   #v9-tour-prog{margin-left:auto;font-family:var(--font-m);font-size:9.5px;color:var(--text-dim)}
