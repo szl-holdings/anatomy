@@ -37,6 +37,44 @@
 (function () {
   'use strict';
   const D = window.SZL_ANATOMY;
+
+  const drawerOpeners = new WeakMap();
+  function setDrawerOpen(drawer, open) {
+    const active = document.activeElement;
+    const keyboardTrigger = open && drawer.inert && active instanceof HTMLElement &&
+      active.matches(':focus-visible') &&
+      ['btn-' + drawer.id, 'ux-' + drawer.id, 'ux-m-' + drawer.id].includes(active.id);
+    if (open && drawer.inert && active instanceof HTMLElement &&
+        active !== document.body && !drawer.contains(active)) {
+      drawerOpeners.set(drawer, active);
+    }
+    if (!open && drawer.contains(active)) {
+      const opener = drawerOpeners.get(drawer);
+      if (opener && opener.isConnected) {
+        opener.focus({preventScroll: true});
+        if (document.activeElement !== opener && opener.closest('#ux-more-menu')) {
+          const toolbarToggle = ['uxt-more', 'ux-more']
+            .map(id => document.getElementById(id))
+            .find(button => button && button.getClientRects().length);
+          if (toolbarToggle) toolbarToggle.focus({preventScroll: true});
+        }
+      }
+      if (drawer.contains(document.activeElement)) document.activeElement.blur();
+    }
+    if (!open) drawerOpeners.delete(drawer);
+    drawer.inert = !open;
+    drawer.setAttribute('aria-hidden', String(!open));
+    drawer.classList.toggle('open', open);
+    if (keyboardTrigger) {
+      requestAnimationFrame(() => {
+        if (!drawer.inert && (document.activeElement === active || document.activeElement === document.body)) {
+          const close = document.getElementById(drawer.id + '-close');
+          if (close) close.focus({preventScroll: true});
+        }
+      });
+    }
+  }
+
   const TAU = Math.PI * 2;
   const lerp = (a, b, t) => a + (b - a) * t;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -399,7 +437,7 @@
     html+=`<div class="sec-h">SZL prior art (Zenodo, DOI-stamped)</div><div class="gpd-dois">`+
       dois.map(([t,d])=>`<a class="doi" href="https://doi.org/${d}" target="_blank" rel="noopener">${t} <span>${d}</span></a>`).join('')+`</div>`;
     $('p-body').innerHTML=html;
-    panel.classList.add('open'); panel.setAttribute('aria-hidden','false');
+    setDrawerOpen(panel, true);
   }
 
   /* ---------------- ORGAN PANEL ---------------- */
@@ -441,7 +479,7 @@
     (o.formulas||[]).forEach(fid=>{ html += formulaCard(fid); });
     $('p-body').innerHTML = html;
     $('p-body').scrollTop=0;
-    panel.classList.add('open'); panel.setAttribute('aria-hidden','false');
+    setDrawerOpen(panel, true);
     // focus camera on the organ (smooth)
     const om=organMeshes.find(m=>m.organ===o);
     const side = o.shared?0:(om&&om.bodyKey==='killinchu'?1:-1);
@@ -457,7 +495,7 @@
     if(V8 && V8.onOrganOpen) V8.onOrganOpen(o); // v8 live agentic lens: per-organ READ-ONLY reflection of a11oy's live endpoints
     try{ window.dispatchEvent(new CustomEvent('szl:organ-open',{detail:o})); }catch(_){}  // v5 (evolves v4): external hook — in-scene buyer-verifiable receipt verify + assurance overlay
   }
-  function closePanel(){ panel.classList.remove('open'); panel.setAttribute('aria-hidden','true');
+  function closePanel(){ setDrawerOpen(panel, false);
     organMeshes.forEach(m=>{ if(m.grp.userData.glow) m.grp.userData.glow.material.opacity=m.glowBase; });
     selectedOM = null;
     if(V4 && V4.applyFocus) V4.applyFocus(); }
@@ -1100,11 +1138,11 @@
     function openAtlas(){
       closeForecast();
       buildAtlasFilters(); renderAtlas();
-      atlas.classList.add('open'); atlas.setAttribute('aria-hidden','false');
+      setDrawerOpen(atlas, true);
       const b=el('btn-atlas'); if(b){ b.classList.add('active'); b.setAttribute('aria-expanded','true'); }
     }
     function closeAtlas(){
-      atlas.classList.remove('open'); atlas.setAttribute('aria-hidden','true');
+      setDrawerOpen(atlas, false);
       const b=el('btn-atlas'); if(b){ b.classList.remove('active'); b.setAttribute('aria-expanded','false'); }
     }
     (function wireAtlas(){
@@ -1217,12 +1255,12 @@
     function openForecast(){
       closeAtlas();
       renderForecast();
-      el('forecast').classList.add('open'); el('forecast').setAttribute('aria-hidden','false');
+      setDrawerOpen(el('forecast'), true);
       const b=el('btn-forecast'); if(b){ b.classList.add('active'); b.setAttribute('aria-expanded','true'); }
     }
     function closeForecast(){
       const fc=el('forecast'); if(!fc) return;
-      fc.classList.remove('open'); fc.setAttribute('aria-hidden','true');
+      setDrawerOpen(fc, false);
       const b=el('btn-forecast'); if(b){ b.classList.remove('active'); b.setAttribute('aria-expanded','false'); }
     }
     (function wireForecast(){
@@ -1960,13 +1998,13 @@
     function openPanel(){
       if(!aside) return;
       if(!built){ buildPanel(); built=true; }
-      aside.classList.add('open'); aside.setAttribute('aria-hidden','false');
+      setDrawerOpen(aside, true);
       const b=el('btn-qbio'); if(b){ b.classList.add('active'); b.setAttribute('aria-expanded','true'); }
       setLayer(true);
     }
     function closePanel(){
       if(!aside) return;
-      aside.classList.remove('open'); aside.setAttribute('aria-hidden','true');
+      setDrawerOpen(aside, false);
       const b=el('btn-qbio'); if(b){ b.classList.remove('active'); b.setAttribute('aria-expanded','false'); }
       setLayer(false);
     }
