@@ -143,16 +143,23 @@
     const backdrop = document.getElementById("nq7-backdrop");
     const launcher = document.getElementById("nq7-launcher");
     if (!panel || !backdrop || !launcher) return;
+    if (open === (panel.dataset.open === "true")) return;
+    if (open) state.previousFocus = document.activeElement;
     panel.dataset.open = open ? "true" : "false";
     backdrop.dataset.open = open ? "true" : "false";
     launcher.setAttribute("aria-expanded", open ? "true" : "false");
-    panel.setAttribute("aria-hidden", open ? "false" : "true");
     if (open) {
-      state.previousFocus = document.activeElement;
-      window.setTimeout(() => document.getElementById("nq7-close")?.focus(), 0);
+      panel.inert = false;
+      panel.setAttribute("aria-hidden", "false");
+      document.getElementById("nq7-close")?.focus({preventScroll:true});
       if (!state.payload && !state.loading) loadData();
-    } else if (state.previousFocus instanceof HTMLElement) {
-      state.previousFocus.focus();
+    } else {
+      const target = state.previousFocus instanceof HTMLElement && state.previousFocus !== document.body
+        && state.previousFocus.isConnected ? state.previousFocus : launcher;
+      target.focus({preventScroll:true});
+      panel.inert = true;
+      panel.setAttribute("aria-hidden", "true");
+      state.previousFocus = null;
     }
   };
 
@@ -224,6 +231,7 @@
 
     const panel = el("aside");
     panel.id = PANEL_ID;
+    panel.inert = true;
     panel.dataset.open = "false";
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-modal", "true");
