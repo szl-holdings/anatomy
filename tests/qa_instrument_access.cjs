@@ -52,8 +52,16 @@ async function check(page, width) {
         assert.equal(await page.locator(panel).evaluate(el => el.contains(document.activeElement)), true);
         await page.locator(close).focus();
       } else {
+        // Measure in the settled panel coordinate system after its slide transition.
+        await page.locator(panel).evaluate(async element => {
+          element.getBoundingClientRect();
+          const transitions = element.getAnimations().filter(animation =>
+            animation.transitionProperty === 'transform');
+          await Promise.all(transitions.map(animation => animation.finished));
+        });
         const rect = await page.locator(panel).locator(close).boundingBox();
-        assert.ok(rect.width >= 44 && rect.height >= 44);
+        assert.ok(rect.width >= 44 && rect.height >= 44,
+          panel + ' close target at ' + width + 'px was ' + rect.width + ' × ' + rect.height);
       }
       await page.keyboard.press(dismiss);
       await focused(page, restore);
