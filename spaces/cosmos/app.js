@@ -28,7 +28,8 @@ import { RenderPass }       from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass }  from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass }       from 'three/addons/postprocessing/OutputPass.js';
 
-const REDUCED  = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const motionPreference=window.matchMedia('(prefers-reduced-motion: reduce)');
+let REDUCED=motionPreference.matches;
 
 /* ---------- boot safety net (registered FIRST) ----------------------------- */
 window.addEventListener('error', function(){
@@ -97,7 +98,7 @@ const camera = new THREE.PerspectiveCamera(56, window.innerWidth/window.innerHei
 camera.position.set(0, 110, 470);
 
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.enableDamping = true; controls.dampingFactor = 0.06;
+controls.enableDamping = !REDUCED; controls.dampingFactor = 0.06;
 controls.minDistance = 90; controls.maxDistance = 1800; controls.enablePan = false;
 controls.autoRotate = !REDUCED; controls.autoRotateSpeed = 0.34; controls.target.set(0,0,0);
 
@@ -226,19 +227,33 @@ CAPABILITIES.forEach((cap)=>{
  * cord to the brain-sun, clickable → honest metadata + open the real Space.
  * a11oy (sun) and killinchu (field node) are represented bespoke, so excluded. */
 const orgGroup = new THREE.Group(); scene.add(orgGroup);
-const ORG_R = 360; let orgNodes = [];
+const ORG_R = 360; let orgNodes = [], orgGeometryKey=null;
 function fibPoint(i, n, radius){
   const off = 2/n, y = i*off - 1 + off/2;
   const r = Math.sqrt(Math.max(0,1 - y*y)), phi = i * Math.PI * (3 - Math.sqrt(5));
   return new THREE.Vector3(Math.cos(phi)*r*radius, y*radius*0.72, Math.sin(phi)*r*radius);
 }
+function catalogInspection(n){
+  return {id:n.id,title:n.repo_id+(n.self?' | You are here':''),
+    plain:'Public Hugging Face '+n.kind+' | '+n.observation_state+' observation. '+(n.kind==='space'?'Provider stage: '+n.runtime_stage+'.':'Catalog metadata; no runtime claim.'),
+    functions:['owner: '+n.owner,'sdk: '+(n.sdk||'not applicable'),'revision: '+(n.revision||'unknown'),'runtime revision: '+(n.runtime_revision||'not reported'),'reported revision relation: '+(n.revision_relation||'UNOBSERVED'),'observed: '+(n.observed_at||'never'),'likes: '+(n.likes??'not reported')],
+    proof:['Anonymous public metadata only. Provider RUNNING does not verify app health, inference, training or proof validity.','Lines show catalog membership, not verified governance or dependency relationships.'],
+    url:n.url,revision_url:n.revision_url};
+}
 function buildOrgConstellation(data){
+  const list=(data.nodes||[]).slice(0,48);
+  // Only rebuild GPU resources when visible membership or appearance changes.
+  const key=JSON.stringify(list.map(n=>[n.id,n.kind,n.owner,n.slug,n.observation_state,n.runtime_stage,!!n.self]));
+  if(key===orgGeometryKey){
+    orgNodes.forEach((o,i)=>{o.mesh.userData.inspect=catalogInspection(list[i]);});
+    refreshCatalogInspector();return;
+  }
+  orgGeometryKey=key;
   for(const o of orgNodes){ const at=interactables.indexOf(o.mesh); if(at>=0) interactables.splice(at,1); }
   orgGroup.traverse(o=>{ if(o.geometry) o.geometry.dispose(); if(o.material){
     const at=holoMats.indexOf(o.material); if(at>=0) holoMats.splice(at,1);
     if(o.userData.isLabel && o.material.map) o.material.map.dispose(); o.material.dispose(); } });
   orgGroup.clear(); orgNodes=[];
-  const list = data.nodes||[];
   list.forEach((n,i)=>{
     const pos = fibPoint(i, list.length, ORG_R);
     const grp = new THREE.Group(); grp.position.copy(pos);
@@ -261,15 +276,10 @@ function buildOrgConstellation(data){
     const cg = new THREE.BufferGeometry().setFromPoints(curve);
     const cord = new THREE.Line(cg, new THREE.LineBasicMaterial({ color:online?0x3ab4f4:0x445069, transparent:true, opacity:online?0.26:0.12 }));
     orgGroup.add(cord);
-    registerBody(mesh, {
-      id:n.id, title:n.repo_id+(n.self?' · You are here':''),
-      plain:'Public Hugging Face '+n.kind+' · '+n.observation_state+' observation. '+(n.kind==='space'?'Provider stage: '+n.runtime_stage+'.':'Catalog metadata; no runtime claim.'),
-      functions:['owner: '+n.owner, 'sdk: '+(n.sdk||'not applicable'), 'revision: '+(n.revision||'unknown'), 'runtime revision: '+(n.runtime_revision||'not reported'), 'observed: '+(n.observed_at||'never'), 'likes: '+n.likes],
-      proof:['Anonymous public metadata only. Provider RUNNING does not verify app health, inference, training or proof validity.', 'Lines show catalog membership, not verified governance or dependency relationships.'],
-      url:n.url
-    }, ()=>({ target:grp.getWorldPosition(new THREE.Vector3()), dist:72 }));
+    registerBody(mesh, catalogInspection(n), ()=>({ target:grp.getWorldPosition(new THREE.Vector3()), dist:72 }));
     orgNodes.push({ grp, mesh, base, online, i });
   });
+  refreshCatalogInspector();
 }
 
 /* ---------- killinchu — the field node -------------------------------------- */
@@ -339,7 +349,8 @@ function makeLabel(text, color, size){
 let flying=null;
 function flyTo(target, dist){ controls.autoRotate=false; const dir=camera.position.clone().sub(controls.target).normalize();
   const toPos=target.clone().add(dir.multiplyScalar(dist));
-  flying={ fromPos:camera.position.clone(), toPos, fromTgt:controls.target.clone(), toTgt:target.clone(), t:0, dur:REDUCED?0.001:1.05 }; }
+  if(REDUCED){flying=null;camera.position.copy(toPos);controls.target.copy(target);controls.update();return;}
+  flying={ fromPos:camera.position.clone(), toPos, fromTgt:controls.target.clone(), toTgt:target.clone(), t:0, dur:1.05 }; }
 function easeInOut(x){ return x<0.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2; }
 
 /* ---------- raycasting (click to inspect + fly) ----------------------------- */
@@ -353,13 +364,39 @@ canvas.addEventListener('pointerup',(e)=>{ if(!downXY) return; const moved=Math.
 
 /* ---------- inspector panel ------------------------------------------------- */
 const insp=document.getElementById('inspector');
-document.getElementById('insp-close').addEventListener('click',()=>{ insp.classList.remove('show'); controls.autoRotate=!REDUCED; });
-function openInspector(d){ if(!d) return;
-  const catalogDetails=document.querySelector('#catalog-panel > details'); if(catalogDetails) catalogDetails.open=false;
+let catalogInspectorId=null,catalogReturnId=null;
+function closeInspector(){
+  insp.classList.remove('show');controls.autoRotate=!REDUCED;
+  const id=catalogReturnId;catalogInspectorId=null;catalogReturnId=null;
+  if(id)window.dispatchEvent(new CustomEvent('cosmos-catalog-focus-return',{detail:{id}}));
+}
+document.getElementById('insp-close').addEventListener('click',closeInspector);
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&insp.classList.contains('show')){e.preventDefault();closeInspector();}});
+function openInspector(d,returnId=null){if(!d)return;
+  catalogInspectorId=orgNodes.some(o=>o.mesh.userData.inspect.id===d.id)?d.id:null;
+  catalogReturnId=returnId;
+  const catalogDetails=document.querySelector('#catalog-panel > details');if(catalogDetails)catalogDetails.open=false;
+  renderInspector(d);
+  if(returnId)document.getElementById('insp-close').focus();
+}
+function refreshCatalogInspector(){
+  if(!catalogInspectorId||!insp.classList.contains('show'))return;
+  const current=orgNodes.find(o=>o.mesh.userData.inspect.id===catalogInspectorId);
+  if(!current){closeInspector();return;}
+  const active=document.activeElement;
+  const focusedUrl=document.getElementById('insp-body').contains(active)?active.getAttribute('href'):null;
+  renderInspector(current.mesh.userData.inspect);
+  if(focusedUrl){
+    const link=Array.from(document.getElementById('insp-body').querySelectorAll('a')).find(a=>a.getAttribute('href')===focusedUrl);
+    (link||document.getElementById('insp-close')).focus({preventScroll:true});
+  }
+}
+function renderInspector(d){
   document.getElementById('insp-title').textContent=d.title; document.getElementById('insp-plain').textContent=d.plain;
   let html='<div class="ih">Functions</div><ul>'+d.functions.map(f=>`<li>${esc(f)}</li>`).join('')+'</ul>';
   if(d.proof){ html+='<div class="ih">Honest note</div><ul>'+d.proof.map(p=>`<li class="proof">${esc(p)}</li>`).join('')+'</ul>'; }
   if(d.url){ html+=`<div class="ih">Source / destination</div><ul><li><a href="${esc(d.url)}" target="_blank" rel="noopener" style="color:#3af4c8">${esc(d.url)} ↗</a></li></ul>`; }
+  if(d.revision_url)html+='<div class="ih">Pinned repository revision</div><ul><li><a href="'+esc(d.revision_url)+'" target="_blank" rel="noopener noreferrer">Inspect immutable revision</a></li></ul>';
   document.getElementById('insp-body').innerHTML=html; insp.classList.add('show'); }
 function esc(s){ return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 
@@ -418,10 +455,11 @@ function animate(){
   if(sceneBroken) return; requestAnimationFrame(animate);
   try{
     let dt=clock.getDelta(); if(dt>0.05) dt=0.05; acc+=dt; const t=acc;
-    sunMat.uniforms.uTime.value=t;
-    for(let i=0;i<holoMats.length;i++) holoMats[i].uniforms.uTime.value=t;
+    sunMat.uniforms.uTime.value=REDUCED?0:t;
+    for(let i=0;i<holoMats.length;i++) holoMats[i].uniforms.uTime.value=REDUCED?0:t;
     const pulse=REDUCED?sunPulseTarget:(0.5*sunPulseTarget+0.5*(sunPulseTarget*(0.85+0.15*Math.sin(t*1.6))));
-    sunMat.uniforms.uPulse.value+=(pulse-sunMat.uniforms.uPulse.value)*0.05;
+    if(REDUCED)sunMat.uniforms.uPulse.value=pulse;
+    else sunMat.uniforms.uPulse.value+=(pulse-sunMat.uniforms.uPulse.value)*0.05;
     const bp=sunMat.uniforms.uPulse.value; keyLight.intensity=1.7+1.4*bp;
     if(!REDUCED){
       sunCore.rotation.y+=0.0015*dt*60; brainLattice.rotation.y-=0.0011*dt*60; brainLattice.rotation.x+=0.0006*dt*60;
@@ -442,7 +480,7 @@ function animate(){
       camera.position.lerpVectors(flying.fromPos,flying.toPos,k); controls.target.lerpVectors(flying.fromTgt,flying.toTgt,k); if(flying.t>=1){ if(flying.onDone){ flying.onDone(); } flying=null; } }
     controls.update(); composer.render();
   } catch(err){
-    sceneBroken=true; console.error('[cosmos] render loop error:', err);
+    sceneBroken=true; window.dispatchEvent(new Event('cosmos-scene-unavailable')); console.error('[cosmos] render loop error:', err);
     const b=document.getElementById('boot'); if(b){ b.classList.remove('hide'); b.innerHTML='<div class="b1">SZL COSMOS</div><div class="b2">3D scene unavailable in this browser (WebGL). The honest live data is still reachable via the a11oy / Spaces links.</div>'; }
   }
 }
@@ -453,7 +491,18 @@ window.addEventListener('resize',()=>{ camera.aspect=window.innerWidth/window.in
   composer.setSize(window.innerWidth,window.innerHeight); bloom.setSize(window.innerWidth,window.innerHeight); });
 
 // Subscribe to the independently accessible public catalog, then paint SEED + boot
-window.addEventListener('cosmos-catalog', e=>{ buildOrgConstellation(e.detail); paintHUD(); });
+window.addEventListener('cosmos-catalog', e=>{ if(!sceneBroken){buildOrgConstellation(e.detail);paintHUD();} });
+window.addEventListener('cosmos-catalog-focus', e=>{
+  if(sceneBroken)return;
+  const o=orgNodes.find(n=>n.mesh.userData.inspect.id===e.detail?.id);
+  if(!o)return;
+  openInspector(o.mesh.userData.inspect,e.detail.id);
+  const f=o.mesh.userData.focus();flyTo(f.target,f.dist);
+});
+motionPreference.addEventListener('change',e=>{
+  REDUCED=e.matches;controls.enableDamping=!REDUCED;
+  if(REDUCED){controls.autoRotate=false;if(flying){camera.position.copy(flying.toPos);controls.target.copy(flying.toTgt);flying=null;controls.update();}}
+});
 window.dispatchEvent(new Event('cosmos-catalog-request'));
 renderConstellation(seedConstellation(), false);
 paintHUD(); paintTicker();
