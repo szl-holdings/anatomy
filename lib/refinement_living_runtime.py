@@ -41,7 +41,8 @@ anatomy_server.ARTIFACT_PATHS = tuple(
 )
 
 
-def projection_status() -> dict[str, Any]:
+def _projection_snapshot() -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """Build status and handles from the same validated source read."""
     try:
         state, source = load_projection(STATE_PATH, SOURCE_PATH)
     except (OSError, ValueError, RefinementProjectionError) as exc:
@@ -56,7 +57,7 @@ def projection_status() -> dict[str, Any]:
             "training_authority": "NONE",
             "promotion_authority": "NONE",
             "execution_authority": "NONE",
-        }
+        }, None
     source_available = bool(source["available"])
     return {
         "schema": "szl.anatomy.refinement-status/v1",
@@ -80,14 +81,18 @@ def projection_status() -> dict[str, Any]:
             "Repair-pattern rates are diagnostic observations, not proof that a "
             "future answer is correct and not authority to run a model or action."
         ),
-    }
+    }, state
+
+
+def projection_status() -> dict[str, Any]:
+    status, _ = _projection_snapshot()
+    return status
 
 
 def pattern_payload(error_code: str | None, limit: int) -> dict[str, Any]:
-    status = projection_status()
-    if not status["ready"]:
+    status, state = _projection_snapshot()
+    if not status["ready"] or state is None:
         return {**status, "handles": [], "returned_count": 0}
-    state, _ = load_projection(STATE_PATH, SOURCE_PATH)
     handles = filter_handles(state, error_code=error_code, limit=limit)
     return {
         **status,
