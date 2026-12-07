@@ -13,6 +13,9 @@ concurrency:
   cancel-in-progress: false
 jobs:
   test:
+    env:
+      PYTHONHASHSEED: '0'
+      SOURCE_DATE_EPOCH: '0'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
