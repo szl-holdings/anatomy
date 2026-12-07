@@ -1,5 +1,5 @@
-fastapi==0.165.0
+fastapi==0.165.1
 # FastAPI 0.165.0 uses the pre-1.46 logger API; 1.45.2 fixes both known parsing advisories.
-opentelemetry-api==1.45.2
+opentelemetry-api==1.45.3
 httpx==0.29.0
-uvicorn==0.54.0
+uvicorn==0.55.0
