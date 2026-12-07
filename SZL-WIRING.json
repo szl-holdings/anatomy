@@ -1,0 +1,60 @@
+{
+  "schema": "szl.wiring.v1",
+  "repository": "szl-holdings/anatomy",
+  "classification": "PARTIAL",
+  "target": "WIRED",
+  "layers": {
+    "python_backend": {
+      "present": true,
+      "existing": "health marker"
+    },
+    "frontend_adapter": {
+      "present": false,
+      "reason": "service/evidence package; no UI contract"
+    },
+    "evidence_boundary": {
+      "present": true
+    },
+    "ci_operations": {
+      "present": true
+    }
+  },
+  "quartet": {
+    "python": true,
+    "frontend": false,
+    "lean": false,
+    "rust": false,
+    "coq": false,
+    "rationale": "Apply only the layers the repository contract requires; do not inject native toolchains."
+  },
+  "hf_alignment": {
+    "mapping_status": "EXPLICIT_MAPPING_REQUIRED",
+    "candidate_assets": [
+      "SZLHOLDINGS/anatomy*"
+    ],
+    "immutable_revision_required": true
+  },
+  "leader_study": [
+    {
+      "name": "OpenTelemetry",
+      "source": "https://opentelemetry.io/docs/",
+      "adoption": "Study trace and evidence boundaries."
+    },
+    {
+      "name": "Pydantic",
+      "source": "https://docs.pydantic.dev/",
+      "adoption": "Study typed schema validation."
+    },
+    {
+      "name": "Sigstore",
+      "source": "https://www.sigstore.dev/",
+      "adoption": "Study artifact signing patterns."
+    }
+  ],
+  "acceptance": [
+    "validate JSON manifest",
+    "run existing CI and health evidence",
+    "attach immutable GitHub/HF revision mapping"
+  ],
+  "rollback": "Delete manifest from branch."
+}
