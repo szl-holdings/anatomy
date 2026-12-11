@@ -90,6 +90,8 @@ ARTIFACT_PATHS = (
     "refinement-lab.css",
     "szl-holo-v2.css",
     "szl-holo-v2.js",
+    "szl-space-hologram.js",
+    "szl-space-hologram.css",
     "live-body.html",
     "live-body.js",
     "covenant-cockpit.js",
