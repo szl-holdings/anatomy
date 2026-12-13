@@ -86,6 +86,10 @@ The governed-AI organ substrate shared by **a11oy** (governed-AI command body) a
 **killinchu** (maritime / drone C2 body): two bodies, one circulatory + nervous mesh,
 with the Λ heart at the center.
 
+## Scope and data boundary
+
+The repository provides a shared, embeddable 3D atlas of governed AI organs and source-bound observations. It is a visualization component, not a separate governance console, and the atlas grants no action authority. Whether the repository is non-clinical is UNKNOWN; the excerpt states no patient-data or PHI policy.
+
 ## Live integrity kernel (szl-khipu)
 
 This repository is the **3D atlas** (SLSA L1 static viz). The fail-closed organ-integrity
@@ -611,3 +615,14 @@ One sovereign substrate, many organs — every decision carries a hash-chained, 
 [📦 receipts bench](https://huggingface.co/datasets/SZLHOLDINGS/governed-receipts-bench)
 
 <sub>Doctrine v11 · Λ = Conjecture 1 (advisory — never "green"/theorem; open) · honest by design · public data only.</sub>
+
+
+
+## What this is NOT
+
+- Not a separate governance console; the shared 3D scene is rendered inside the a11oy and killinchu consoles.
+- Not a grant of action authority; the atlas grants none.
+- Not live runtime evidence; generation metadata is not live runtime evidence, the current runtime was not checked for the surface card, and runtime status is `UNKNOWN`.
+- Not an attestation of live publication or independent product verification; the generation receipt binds the card copy and SVG only.
+- Not proof of accuracy, safety, performance, compliance, or authorization; a signature proves scoped integrity and origin.
+- Energy remains `UNAVAILABLE`, and Λ remains Conjecture 1.
