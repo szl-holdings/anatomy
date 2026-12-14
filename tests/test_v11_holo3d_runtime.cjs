@@ -70,6 +70,7 @@ async function mount(feeds) {
   ids["v11-holo"].stage = new Element("holo-stage");
   let observedFetches = [];
   let scheduledFrames = 0;
+  const pendingFrames = new Map();
   const fakeFetch = async (url, opts) => {
     observedFetches.push({url, opts});
     const key = url.includes("/holographic-v7") ? "status"
@@ -113,7 +114,12 @@ async function mount(feeds) {
     },
   };
   const sandbox={window,document,fetch:fakeFetch,AbortController,
-    cancelAnimationFrame:()=>{},requestAnimationFrame:()=>++scheduledFrames,
+    cancelAnimationFrame:(id)=>pendingFrames.delete(id),
+    requestAnimationFrame:(cb)=>{
+      const id=++scheduledFrames;
+      pendingFrames.set(id,cb);
+      return id;
+    },
     setTimeout,clearTimeout,
   };
   vm.runInNewContext(SOURCE,sandbox,{filename:"v11_holo3d.js",timeout:1000});
@@ -123,7 +129,15 @@ async function mount(feeds) {
   const fallbackText=fallback ? fallback.children.map(e=>String(e.textContent || "")).join(" | ") : "";
   const hudText=ids["v11-holo-hud"].children.map(e=>String(e.textContent || "")).join(" | ");
   return { ids, fallback, fallbackText,hudText,observedFetches,
-    document, window, sandbox, frames:()=>scheduledFrames };
+    document, window, sandbox, frames:()=>scheduledFrames,
+    pendingFrames:()=>pendingFrames.size,
+    runFrame:()=>{
+      const next=pendingFrames.entries().next();
+      assert.equal(next.done,false,"expected a pending animation frame");
+      const [id,cb]=next.value;
+      pendingFrames.delete(id);
+      cb(1000);
+    } };
 }
 
 const good=()=> ({
@@ -320,12 +334,17 @@ test("fallback keyboard trap reaches evidence link and retry, not WebGL canvas",
 });
 
 function threeStub() {
-  const metrics={resizes:0};
+  const metrics={resizes:0,draws:0,disposed:0,failDraw:false,failResize:false};
   class Object3D {
     constructor(){this.children=[];this.rotation={x:0,y:0};this.position={set(){}};}
     add(node){this.children.push(node);}
   }
-  class Renderer {setPixelRatio(){} setSize(){metrics.resizes++;} dispose(){} render(){}}
+  class Renderer {
+    setPixelRatio(){}
+    setSize(){metrics.resizes++;if(metrics.failResize)throw new Error("RESIZE_FAILED");}
+    dispose(){metrics.disposed++;}
+    render(){metrics.draws++;if(metrics.failDraw)throw new Error("DRAW_FAILED");}
+  }
   class Camera extends Object3D {updateProjectionMatrix(){}}
   class Geometry {setAttribute(){}}
   class Material {constructor(opts){this.uniforms=opts?.uniforms||{};}}
@@ -349,4 +368,64 @@ test("retry after WebGL recovers sizes and schedules the renderer",async()=>{
   for(let i=0;i<12;i++) await new Promise(resolve=>setImmediate(resolve));
   assert.ok(stub.metrics.resizes>0,"Recovered renderer must have nonzero-size initialization");
   assert.ok(result.frames()>0,"Recovered renderer must have a render-loop request");
+});
+
+
+async function recoverRenderer(result,stub) {
+  result.window.THREE=stub;
+  result.sandbox.THREE=stub;
+  result.fallback.children.find(e=>e.tagName==="button").events.get("click")();
+  for(let i=0;i<12;i++) await new Promise(resolve=>setImmediate(resolve));
+}
+
+test("late WebGL context loss stops rendering and preserves source evidence",async()=>{
+  const result=await mount(good());
+  const stub=threeStub();
+  await recoverRenderer(result,stub);
+  result.runFrame();
+  assert.equal(stub.metrics.draws,1);
+  assert.equal(result.pendingFrames(),1);
+  let prevented=false;
+  result.ids["v11-holo-canvas"].events.get("webglcontextlost")({
+    preventDefault(){prevented=true;},
+  });
+  assert.equal(prevented,true);
+  assert.equal(result.pendingFrames(),0);
+  assert.equal(stub.metrics.disposed,1);
+  assert.equal(result.fallback.hidden,false);
+  const summary=result.fallback.children.map(e=>String(e.textContent||"")).join(" | ");
+  assert.match(summary,/3D rendering unavailable/);
+  assert.match(summary,/handles 2/);
+  assert.equal(result.ids["v11-holo-offline"].hidden,true);
+  const replacement=threeStub();
+  await recoverRenderer(result,replacement);
+  assert.equal(result.fallback.hidden,true);
+  assert.equal(result.pendingFrames(),1);
+  result.runFrame();
+  assert.equal(replacement.metrics.draws,1);
+});
+
+test("draw failure stops the animation loop and exposes read-only fallback",async()=>{
+  const result=await mount(good());
+  const stub=threeStub();
+  await recoverRenderer(result,stub);
+  stub.metrics.failDraw=true;
+  result.runFrame();
+  assert.equal(result.pendingFrames(),0);
+  assert.equal(stub.metrics.disposed,1);
+  assert.equal(result.fallback.hidden,false);
+  assert.match(result.fallback.children.map(e=>e.textContent).join(" | "),/handles 2/);
+  assert.equal(result.ids["v11-holo-offline"].hidden,true);
+});
+
+test("initial renderer resize failure stops before scheduling a frame",async()=>{
+  const result=await mount(good());
+  const stub=threeStub();
+  stub.metrics.failResize=true;
+  await recoverRenderer(result,stub);
+  assert.equal(result.pendingFrames(),0);
+  assert.equal(stub.metrics.disposed,1);
+  assert.equal(result.fallback.hidden,false);
+  assert.match(result.fallback.children.map(e=>e.textContent).join(" | "),/handles 2/);
+  assert.equal(result.ids["v11-holo-offline"].hidden,true);
 });
