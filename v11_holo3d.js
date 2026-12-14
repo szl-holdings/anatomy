@@ -253,6 +253,14 @@
 
   function frame(now) {
     if (!state.open || !state.renderer) return;
+    try {
+      drawFrame(now);
+    } catch (_) {
+      rendererUnavailable();
+    }
+  }
+
+  function drawFrame(now) {
     const t = now / 1000;
     if (!REDUCED_MOTION && !state.dragging) state.rotY += 0.0022;
     state.group.rotation.y = state.rotY;
@@ -275,6 +283,41 @@
     }
     state.renderer.render(state.scene, state.camera);
     state.raf = requestAnimationFrame(frame);
+  }
+
+  // A lost WebGL context or failed draw is a renderer failure, not a source outage.
+  // Release only objects owned by this renderer; preserve admitted read-only feeds.
+  function rendererUnavailable() {
+    cancelAnimationFrame(state.raf);
+    state.raf = 0;
+    const renderer = state.renderer;
+    const scene = state.scene;
+    state.renderer = null;
+    state.scene = null;
+    state.camera = null;
+    state.group = null;
+    state.nodes = [];
+    state.dragging = false;
+    const tip = $(TIP_ID);
+    if (tip) tip.style.opacity = 0;
+    const geometries = new Set();
+    const materials = new Set();
+    try {
+      scene?.traverse?.((object) => {
+        if (object.geometry) geometries.add(object.geometry);
+        for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+          if (material) materials.add(material);
+        }
+      });
+    } catch (_) {}
+    for (const resource of [...geometries, ...materials]) {
+      try { resource.dispose?.(); } catch (_) {}
+    }
+    try { renderer?.dispose(); } catch (_) {}
+    if (!state.sourceReady) return;
+    state.built = true;
+    showFallback("RENDERER_UNAVAILABLE");
+    chip("3D RENDERER UNAVAILABLE — read-only evidence fallback", "note");
   }
 
   // Only public handle IDs and aggregate counts are used in this DOM fallback.
@@ -408,15 +451,7 @@
       try {
         if (!buildScene()) throw new Error("RENDERER_UNAVAILABLE");
       } catch (_rendererError) {
-        if (state.renderer) {
-          try { state.renderer.dispose(); } catch (_) {}
-        }
-        state.renderer = null;
-        state.nodes = [];
-        state.group = null;
-        showFallback("RENDERER_UNAVAILABLE");
-        chip("3D RENDERER UNAVAILABLE — read-only evidence fallback", "note");
-        state.built = true;
+        rendererUnavailable();
         return;
       }
       state.built = true;
@@ -439,9 +474,18 @@
 
   function resumeRenderer() {
     if (!state.open || !state.renderer) return;
-    sizeRenderer();
-    cancelAnimationFrame(state.raf);
-    state.raf = requestAnimationFrame(frame);
+    try {
+      sizeRenderer();
+      cancelAnimationFrame(state.raf);
+      state.raf = requestAnimationFrame(frame);
+    } catch (_) {
+      rendererUnavailable();
+    }
+  }
+
+  function resizeIfOpen() {
+    if (!state.open || !state.renderer) return;
+    try { sizeRenderer(); } catch (_) { rendererUnavailable(); }
   }
 
   function openPanel() {
@@ -497,6 +541,10 @@
       }
     });
     const canvas = $(CANVAS_ID);
+    canvas.addEventListener("webglcontextlost", (event) => {
+      event.preventDefault();
+      if (state.renderer) rendererUnavailable();
+    });
     canvas.addEventListener("pointerdown", (e) => {
       state.dragging = true; state.lastX = e.clientX; state.lastY = e.clientY;
       canvas.setPointerCapture(e.pointerId);
@@ -518,10 +566,10 @@
       if (state.camera) state.camera.position.set(0, 0.6, state.zoom);
     }, { passive: false });
     if (typeof ResizeObserver === "function") {
-      state.resizeObserver = new ResizeObserver(() => { if (state.open) sizeRenderer(); });
+      state.resizeObserver = new ResizeObserver(resizeIfOpen);
       state.resizeObserver.observe(panel);
     } else {
-      window.addEventListener("resize", () => { if (state.open) sizeRenderer(); });
+      window.addEventListener("resize", resizeIfOpen);
     }
   }
 
