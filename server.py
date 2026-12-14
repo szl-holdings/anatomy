@@ -806,6 +806,8 @@ def _source_binding() -> dict[str, object]:
         payload = json.loads(DEPLOY_MANIFEST_PATH.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError):
         return fallback
+    if not isinstance(payload, dict):
+        return fallback
     repository = payload.get("source_repository")
     revision = payload.get("source_revision")
     workflow_run_id = payload.get("workflow_run_id")

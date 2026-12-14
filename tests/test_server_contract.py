@@ -463,6 +463,17 @@ class AnatomyContractTest(unittest.TestCase):
         self.assertEqual("a" * 40, body["deployment"]["hf_revision"])
         self.assertEqual("PENDING_GITHUB_SYNC", body["alignment_state"])
 
+    def test_source_binding_rejects_non_object_json(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            manifest = Path(temporary) / "hf-deploy-manifest.json"
+            with mock.patch.object(server, "DEPLOY_MANIFEST_PATH", manifest):
+                for value in (None, [], ["unexpected"], "text", 42, True):
+                    with self.subTest(value=value):
+                        manifest.write_text(json.dumps(value), encoding="utf-8")
+                        binding = server._source_binding()
+                        self.assertEqual("PENDING_GITHUB_SYNC", binding["alignment_state"])
+                        self.assertIsNone(binding["workflow_run_id"])
+
     def test_source_attestation_prefers_valid_deploy_manifest(self):
         previous_manifest = server.DEPLOY_MANIFEST_PATH
         previous_revision = os.environ.get("SPACE_REPOSITORY_COMMIT")
