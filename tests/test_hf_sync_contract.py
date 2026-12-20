@@ -15,6 +15,14 @@ class HfSyncContractTest(unittest.TestCase):
         cls.release = cls.workflow + "\n" + cls.publisher
         cls.readme = README.read_text(encoding="utf-8")
 
+    def test_hf_auth_failure_has_stable_fail_closed_diagnostic(self) -> None:
+        self.assertIn("def _is_hf_auth_error", self.publisher)
+        self.assertIn("except Exception as error:", self.publisher)
+        self.assertIn("identity = api.whoami(token=hf_token)", self.publisher)
+        self.assertIn(
+            'raise RuntimeError("HF_PUBLISH_AUTH_UNAVAILABLE")',
+            self.publisher,
+        )
     def test_runtime_files_are_in_upload_contract(self) -> None:
         for path in (
             "README.md",
