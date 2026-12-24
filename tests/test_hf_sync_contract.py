@@ -1,5 +1,11 @@
+import importlib.util
+import json
+import os
 from pathlib import Path
+import sys
+from types import ModuleType, SimpleNamespace
 import unittest
+from unittest.mock import Mock, patch
 
 
 WORKFLOW = Path(".github/workflows/hf-sync.yml")
@@ -23,6 +29,80 @@ class HfSyncContractTest(unittest.TestCase):
             'raise RuntimeError("HF_PUBLISH_AUTH_UNAVAILABLE")',
             self.publisher,
         )
+
+    def test_auth_preflight_aborts_before_destination_or_write(self) -> None:
+        # Import the actual publisher with dependency doubles, not a copied
+        # implementation. No credentials, network calls or provider writes.
+        hub = ModuleType("huggingface_hub")
+        hub.HfApi = Mock()
+        hub.CommitOperationAdd = Mock()
+        atlas = ModuleType("ancient_math_atlas")
+        atlas.catalog_payload = Mock()
+        spec = importlib.util.spec_from_file_location("_hf_sync_under_test", PUBLISHER)
+        publisher = importlib.util.module_from_spec(spec)
+        with patch.dict(sys.modules, {
+            "huggingface_hub": hub, "ancient_math_atlas": atlas,
+        }), patch.object(sys, "path", list(sys.path)):
+            spec.loader.exec_module(publisher)
+
+        env = {
+            "HF_TOKEN": "synthetic-not-a-token",
+            "GITHUB_TOKEN": "synthetic-not-a-token",
+            "GITHUB_SHA": "a" * 40,
+            "GITHUB_REF": "refs/heads/main",
+            "GITHUB_REPOSITORY": publisher.EXPECTED_REPOSITORY,
+            "GITHUB_RUN_ID": "1",
+        }
+        snapshot = {
+            "source_revision": "b" * 40,
+            "frontier_candidate_set_sha256": "c" * 64,
+            "public_chunk_count": publisher.EXPECTED_PUBLIC_CHUNKS,
+            "frontier_candidate_count": publisher.MIN_FRONTIER_CANDIDATES,
+            "frontier_source_count": publisher.MIN_FRONTIER_SOURCES,
+            "formula_counts": {
+                "attributed": publisher.EXPECTED_ATTRIBUTED_FORMULAS,
+                "executable": publisher.EXPECTED_EXECUTABLE_FORMULAS,
+                "locked_proven": publisher.EXPECTED_LOCKED_PROVEN,
+            },
+            "quant_domain_count": publisher.EXPECTED_QUANT_DOMAINS,
+            "private_graph_nodes_materialized": 0,
+            "raw_graph_nodes_admitted_to_gradients": 0,
+            "training_authority": "NONE",
+            "promotion_authority": "NONE",
+            "execution_authority": "NONE",
+            "merge_authority": "NONE",
+            "lambda_state": "CONJECTURE_1",
+            "pipeline_dependency": {"source_repository": "szl-holdings/a11oy"},
+        }
+        for status, nested in ((401, False), (403, True), (429, True), (500, False), (None, False)):
+            with self.subTest(status=status, nested=nested):
+                failure = RuntimeError("synthetic upstream failure")
+                if nested:
+                    failure.response = SimpleNamespace(status_code=status)
+                elif status is not None:
+                    failure.status_code = status
+                api = Mock(spec=["whoami", "create_commit"])
+                api.whoami.side_effect = failure
+                with (
+                    patch.dict(os.environ, env, clear=True),
+                    patch.object(publisher, "current_protected_main", return_value=env["GITHUB_SHA"]),
+                    patch.object(publisher, "Path") as path,
+                    patch.object(publisher, "HfApi", return_value=api) as client,
+                    patch.object(publisher, "ensure_destination") as destination,
+                ):
+                    path.return_value.read_text.return_value = json.dumps(snapshot)
+                    with self.assertRaises(RuntimeError) as caught:
+                        publisher.main()
+                    client.assert_called_once_with(token=env["HF_TOKEN"])
+                    api.whoami.assert_called_once_with(token=env["HF_TOKEN"])
+                    destination.assert_not_called()
+                    api.create_commit.assert_not_called()
+                    if status in (401, 403):
+                        self.assertEqual(str(caught.exception), "HF_PUBLISH_AUTH_UNAVAILABLE")
+                        self.assertTrue(caught.exception.__suppress_context__)
+                    else:
+                        self.assertIs(caught.exception, failure)
+
     def test_runtime_files_are_in_upload_contract(self) -> None:
         for path in (
             "README.md",
