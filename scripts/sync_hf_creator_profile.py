@@ -37,6 +37,14 @@ EXPECTED_QUANT_DOMAINS = 9
 EXPECTED_LOCKED_PROVEN = 8
 
 
+def _is_hf_auth_error(error: BaseException) -> bool:
+    status = getattr(error, "status_code", None)
+    response = getattr(error, "response", None)
+    if status is None:
+        status = getattr(response, "status_code", None)
+    return status in (401, 403)
+
+
 def stage_name(runtime: object) -> str:
     value = getattr(runtime, "stage", None)
     return str(getattr(value, "value", value) or "UNKNOWN").upper()
@@ -762,7 +770,12 @@ def main() -> None:
         raise RuntimeError("Pipeline snapshot lacks its immutable source dependency")
 
     api = HfApi(token=hf_token)
-    identity = api.whoami(token=hf_token)
+    try:
+        identity = api.whoami(token=hf_token)
+    except Exception as error:
+        if _is_hf_auth_error(error):
+            raise RuntimeError("HF_PUBLISH_AUTH_UNAVAILABLE") from None
+        raise
     identity_name = str(identity.get("name") or identity.get("fullname") or "")
     # The publisher's authorization property is WRITE ACCESS to the
     # destination, not the account NAME: the CI secret may be the org
