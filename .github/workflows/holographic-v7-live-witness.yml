@@ -31,7 +31,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: anatomy-holographic-v7-live-witness
+  # A draft PR must never cancel the scheduled or protected-main live witness.
+  group: ${{ github.event_name == 'pull_request' && format('anatomy-holographic-v7-live-witness-pr-{0}', github.event.pull_request.number) || 'anatomy-holographic-v7-live-witness' }}
   cancel-in-progress: true
 
 env:
@@ -63,6 +64,7 @@ jobs:
       - name: Prove the local v7 contract
         run: |
           set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python -m pip install --disable-pip-version-check --no-cache-dir \
             -r requirements.txt "pytest==8.3.5" "httpx>=0.27,<1"
           python -m py_compile frontier_runtime.py scripts/materialize_second_brain.py
@@ -85,10 +87,10 @@ jobs:
         with:
           egress-policy: audit
 
-      - name: Checkout protected main for the expected revision
+      - name: Checkout the exact tested run revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          ref: ${{ github.sha }}
           fetch-depth: 1
           persist-credentials: false
 
@@ -97,7 +99,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p reports /tmp/anatomy-v7-live
-          expected="$(git rev-parse HEAD)"
+          checkout_sha="$(git rev-parse HEAD)"
+          export CHECKOUT_SHA="$checkout_sha"
+          expected="$(python - <<'PY'
+          import os
+          from scripts.holo_revision_identity import require_run_revision
+          print(require_run_revision(os.environ["GITHUB_SHA"], os.environ["CHECKOUT_SHA"]))
+          PY
+          )"
           export EXPECTED_SOURCE_REVISION="$expected"
           deadline=$(( $(date +%s) + 1200 ))
           passed=false
@@ -137,6 +146,8 @@ jobs:
 
           from scripts.holo_revision_identity import is_sha40, is_sha256
 
+          if not __debug__:
+              raise SystemExit("optimized validation is not admitted")
           expected = os.environ["EXPECTED_SOURCE_REVISION"]
           source = json.loads(Path("/tmp/anatomy-v7-live/source.json").read_text())
           v7 = json.loads(Path("/tmp/anatomy-v7-live/v7.json").read_text())
@@ -210,57 +221,34 @@ jobs:
           export LIVE_PASSED="$passed"
           export LIVE_REASON="$last_reason"
           python - <<'PY'
-          import hashlib
           import json
           import os
           from pathlib import Path
+          from scripts.holo_revision_identity import build_live_witness_receipt
 
           def loaded(path):
-              candidate = Path(path)
-              if not candidate.is_file():
-                  return None
               try:
-                  return json.loads(candidate.read_text())
-              except Exception:
+                  return json.loads(Path(path).read_text(encoding="utf-8"))
+              except (OSError, UnicodeError, ValueError, RecursionError):
                   return None
 
-          source = loaded("/tmp/anatomy-v7-live/source.json") or {}
-          status = loaded("/tmp/anatomy-v7-live/status.json") or {}
-          v7 = loaded("/tmp/anatomy-v7-live/v7.json") or {}
-          receipt = {
-              "schema": "szl.anatomy.holographic-v7-live-witness/v1",
-              "state": "LIVE" if os.environ["LIVE_PASSED"] == "true" else "UNAVAILABLE",
-              "source_repository": "szl-holdings/anatomy",
-              "expected_source_revision": os.environ["EXPECTED_SOURCE_REVISION"],
-              "observed_source_revision": (source.get("source") or {}).get("commit"),
-              "observed_hf_revision": (source.get("deployment") or {}).get("hf_revision"),
-              "alignment_state": source.get("alignment_state"),
-              "second_brain_source_revision": status.get("second_brain_source_revision"),
-              "candidate_set_sha256": status.get("candidate_set_sha256"),
-              "candidate_count": status.get("candidate_count"),
-              "formula_atlas": status.get("formula_atlas"),
-              "v7_state": v7.get("state"),
-              "failure_reason": None if os.environ["LIVE_PASSED"] == "true" else os.environ["LIVE_REASON"],
-              "authority": {
-                  "content_access": "HANDLES_ONLY",
-                  "training": "NONE",
-                  "promotion": "NONE",
-                  "execution": "NONE",
-                  "private_graph": "NOT_PRESENT",
-              },
-          }
-          canonical = json.dumps(receipt, sort_keys=True, separators=(",", ":")).encode()
-          receipt["receipt_sha256"] = hashlib.sha256(canonical).hexdigest()
+          receipt = build_live_witness_receipt(
+              expected=os.environ["EXPECTED_SOURCE_REVISION"],
+              passed=os.environ["LIVE_PASSED"] == "true",
+              reason=os.environ["LIVE_REASON"],
+              source=loaded("/tmp/anatomy-v7-live/source.json"),
+              status=loaded("/tmp/anatomy-v7-live/status.json"),
+              v7=loaded("/tmp/anatomy-v7-live/v7.json"),
+          )
           Path(os.environ["RECEIPT"]).write_text(
               json.dumps(receipt, sort_keys=True, indent=2) + "\n",
               encoding="utf-8",
           )
           print(json.dumps(receipt, sort_keys=True))
+          if receipt["state"] != "LIVE":
+              print("::error::" + receipt["failure_reason"])
+              raise SystemExit(1)
           PY
-          if [ "$passed" != "true" ]; then
-            echo "::error::$last_reason"
-            exit 1
-          fi
 
       - name: Retain the exact live witness
         if: always()
