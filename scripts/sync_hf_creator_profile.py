@@ -37,12 +37,15 @@ EXPECTED_QUANT_DOMAINS = 9
 EXPECTED_LOCKED_PROVEN = 8
 
 
-def _is_hf_auth_error(error: BaseException) -> bool:
+def _hf_error_status(error: BaseException) -> int | None:
     status = getattr(error, "status_code", None)
-    response = getattr(error, "response", None)
     if status is None:
-        status = getattr(response, "status_code", None)
-    return status in (401, 403)
+        status = getattr(getattr(error, "response", None), "status_code", None)
+    return status
+
+
+def _is_hf_auth_error(error: BaseException) -> bool:
+    return _hf_error_status(error) in (401, 403)
 
 
 def stage_name(runtime: object) -> str:
@@ -171,21 +174,28 @@ def runtime_files() -> list[str]:
 
 
 def ensure_destination(api: HfApi) -> None:
+    """Require the existing canonical Space; never create it from a failed read.
+
+    The Hub reports 401 as "repository not found" and answers 404 when a valid
+    credential cannot see a repository, so no read failure proves absence.
+    Creating the Space is a separate, explicitly approved owner action.
+    """
+
     try:
-        api.repo_info(repo_id=SPACE_ID, repo_type="space")
-    except Exception:
-        api.create_repo(
+        info = api.repo_info(repo_id=SPACE_ID, repo_type="space")
+    except Exception as error:
+        status = _hf_error_status(error)
+        if status in (401, 403):
+            raise RuntimeError("HF_PUBLISH_AUTH_UNAVAILABLE") from None
+        if status == 404:
+            raise RuntimeError("HF_PUBLISH_DESTINATION_NOT_VISIBLE") from None
+        raise
+    if getattr(info, "private", None) is not False:
+        api.update_repo_settings(
             repo_id=SPACE_ID,
             repo_type="space",
             private=False,
-            space_sdk="docker",
-            exist_ok=True,
         )
-    api.update_repo_settings(
-        repo_id=SPACE_ID,
-        repo_type="space",
-        private=False,
-    )
 
 
 def live_deploy_manifest() -> dict[str, Any] | None:
