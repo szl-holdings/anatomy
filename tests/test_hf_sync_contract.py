@@ -103,6 +103,76 @@ class HfSyncContractTest(unittest.TestCase):
                     else:
                         self.assertIs(caught.exception, failure)
 
+    @staticmethod
+    def _load_publisher() -> ModuleType:
+        """Import the real publisher with dependency doubles: no network, no writes."""
+        hub = ModuleType("huggingface_hub")
+        hub.HfApi = Mock()
+        hub.CommitOperationAdd = Mock()
+        atlas = ModuleType("ancient_math_atlas")
+        atlas.catalog_payload = Mock()
+        spec = importlib.util.spec_from_file_location("_hf_sync_destination", PUBLISHER)
+        publisher = importlib.util.module_from_spec(spec)
+        with patch.dict(sys.modules, {
+            "huggingface_hub": hub, "ancient_math_atlas": atlas,
+        }), patch.object(sys, "path", list(sys.path)):
+            spec.loader.exec_module(publisher)
+        return publisher
+
+    def test_unreadable_destination_never_creates_or_changes_settings(self) -> None:
+        # The Hub reports 401 as "repository not found", and answers 404 when a
+        # valid token cannot see a repository. Neither proves the Space is absent.
+        publisher = self._load_publisher()
+        for status, expected in (
+            (401, "HF_PUBLISH_AUTH_UNAVAILABLE"),
+            (403, "HF_PUBLISH_AUTH_UNAVAILABLE"),
+            (404, "HF_PUBLISH_DESTINATION_NOT_VISIBLE"),
+            (429, None),
+            (500, None),
+            (None, None),
+        ):
+            with self.subTest(status=status):
+                failure = RuntimeError("synthetic upstream failure")
+                if status is not None:
+                    failure.response = SimpleNamespace(status_code=status)
+                api = Mock()
+                api.repo_info.side_effect = failure
+                with self.assertRaises(RuntimeError) as caught:
+                    publisher.ensure_destination(api)
+                if expected is None:
+                    self.assertIs(caught.exception, failure)
+                else:
+                    self.assertEqual(str(caught.exception), expected)
+                    self.assertTrue(caught.exception.__suppress_context__)
+                api.create_repo.assert_not_called()
+                api.update_repo_settings.assert_not_called()
+
+    def test_public_destination_needs_no_settings_write(self) -> None:
+        publisher = self._load_publisher()
+        api = Mock()
+        api.repo_info.return_value = SimpleNamespace(private=False)
+        publisher.ensure_destination(api)
+        api.repo_info.assert_called_once_with(
+            repo_id="SZLHOLDINGS/anatomy", repo_type="space"
+        )
+        api.create_repo.assert_not_called()
+        api.update_repo_settings.assert_not_called()
+
+    def test_destination_not_confirmed_public_is_restored(self) -> None:
+        publisher = self._load_publisher()
+        for private in (True, None):
+            with self.subTest(private=private):
+                api = Mock()
+                api.repo_info.return_value = SimpleNamespace(private=private)
+                publisher.ensure_destination(api)
+                api.repo_info.assert_called_once_with(
+                    repo_id="SZLHOLDINGS/anatomy", repo_type="space"
+                )
+                api.create_repo.assert_not_called()
+                api.update_repo_settings.assert_called_once_with(
+                    repo_id="SZLHOLDINGS/anatomy", repo_type="space", private=False
+                )
+
     def test_runtime_files_are_in_upload_contract(self) -> None:
         for path in (
             "README.md",
