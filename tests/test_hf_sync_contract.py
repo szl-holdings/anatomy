@@ -30,21 +30,8 @@ class HfSyncContractTest(unittest.TestCase):
             self.publisher,
         )
 
-    def test_auth_preflight_aborts_before_destination_or_write(self) -> None:
-        # Import the actual publisher with dependency doubles, not a copied
-        # implementation. No credentials, network calls or provider writes.
-        hub = ModuleType("huggingface_hub")
-        hub.HfApi = Mock()
-        hub.CommitOperationAdd = Mock()
-        atlas = ModuleType("ancient_math_atlas")
-        atlas.catalog_payload = Mock()
-        spec = importlib.util.spec_from_file_location("_hf_sync_under_test", PUBLISHER)
-        publisher = importlib.util.module_from_spec(spec)
-        with patch.dict(sys.modules, {
-            "huggingface_hub": hub, "ancient_math_atlas": atlas,
-        }), patch.object(sys, "path", list(sys.path)):
-            spec.loader.exec_module(publisher)
-
+    @staticmethod
+    def _release_inputs(publisher):
         env = {
             "HF_TOKEN": "synthetic-not-a-token",
             "GITHUB_TOKEN": "synthetic-not-a-token",
@@ -54,7 +41,11 @@ class HfSyncContractTest(unittest.TestCase):
             "GITHUB_RUN_ID": "1",
         }
         snapshot = {
+            "source_repository": "szl-holdings/second-brain",
             "source_revision": "b" * 40,
+            "corpus_sha256": "d" * 64,
+            "frontier_state_sha256": "e" * 64,
+            "frontier_candidates_sha256": "f" * 64,
             "frontier_candidate_set_sha256": "c" * 64,
             "public_chunk_count": publisher.EXPECTED_PUBLIC_CHUNKS,
             "frontier_candidate_count": publisher.MIN_FRONTIER_CANDIDATES,
@@ -74,6 +65,38 @@ class HfSyncContractTest(unittest.TestCase):
             "lambda_state": "CONJECTURE_1",
             "pipeline_dependency": {"source_repository": "szl-holdings/a11oy"},
         }
+        return env, snapshot
+
+    def test_manifest_reuse_rechecks_destination_before_accepting_head(self) -> None:
+        publisher = self._load_publisher()
+        env, snapshot = self._release_inputs(publisher)
+        api = Mock()
+        api.whoami.return_value = {"name": publisher.EXPECTED_IDENTITY}
+        api.repo_info.side_effect = [
+            SimpleNamespace(id=publisher.SPACE_ID, private=False, sha="d" * 40),
+            SimpleNamespace(id="other/space", private=False, sha="d" * 40),
+        ]
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch.object(publisher, "current_protected_main", return_value=env["GITHUB_SHA"]),
+            patch.object(publisher, "Path") as path,
+            patch.object(publisher, "HfApi", return_value=api),
+            patch.object(publisher, "live_deploy_manifest", return_value={"workflow_run_id": "1"}),
+            patch.object(publisher, "deployment_inputs_match", return_value=True) as match,
+            patch.object(publisher, "reusable_hf_head") as check_head,
+        ):
+            path.return_value.read_text.return_value = json.dumps(snapshot)
+            with self.assertRaisesRegex(RuntimeError, "HF_PUBLISH_DESTINATION_MISMATCH"):
+                publisher.main()
+        match.assert_called_once()
+        self.assertEqual(api.repo_info.call_count, 2)
+        check_head.assert_not_called()
+        api.create_commit.assert_not_called()
+        api.update_repo_settings.assert_not_called()
+
+    def test_auth_preflight_aborts_before_destination_or_write(self) -> None:
+        publisher = self._load_publisher()
+        env, snapshot = self._release_inputs(publisher)
         for status, nested in ((401, False), (403, True), (429, True), (500, False), (None, False)):
             with self.subTest(status=status, nested=nested):
                 failure = RuntimeError("synthetic upstream failure")
