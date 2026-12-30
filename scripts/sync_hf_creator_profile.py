@@ -3,7 +3,7 @@
 
 GitHub protected main is authoritative. The workflow materializes the exact
 575-chunk Second Brain projection plus its review-gated frontier candidate set,
-uploads only the runtime whitelist, keeps the Space public/running, and verifies
+uploads only the runtime whitelist to a confirmed public Space, and verifies
 live source-bound Brain, formula, quant, Ouroboros, and privacy contracts.
 """
 from __future__ import annotations
@@ -173,7 +173,7 @@ def runtime_files() -> list[str]:
     return sorted(files)
 
 
-def ensure_destination(api: HfApi) -> None:
+def ensure_destination(api: HfApi) -> Any:
     """Require the existing canonical Space; never create it from a failed read.
 
     The Hub reports 401 as "repository not found" and answers 404 when a valid
@@ -190,12 +190,11 @@ def ensure_destination(api: HfApi) -> None:
         if status == 404:
             raise RuntimeError("HF_PUBLISH_DESTINATION_NOT_VISIBLE") from None
         raise
+    if getattr(info, "id", None) != SPACE_ID:
+        raise RuntimeError("HF_PUBLISH_DESTINATION_MISMATCH")
     if getattr(info, "private", None) is not False:
-        api.update_repo_settings(
-            repo_id=SPACE_ID,
-            repo_type="space",
-            private=False,
-        )
+        raise RuntimeError("HF_PUBLISH_DESTINATION_NOT_PUBLIC")
+    return info
 
 
 def live_deploy_manifest() -> dict[str, Any] | None:
@@ -298,10 +297,10 @@ def wait_running(api: HfApi, target_sha: str, timeout_seconds: int = 900) -> Non
     restarted = False
     last: tuple[str, str, bool] | None = None
     while time.monotonic() < deadline:
-        info = api.repo_info(repo_id=SPACE_ID, repo_type="space")
+        info = ensure_destination(api)
         stage = stage_name(api.get_space_runtime(repo_id=SPACE_ID))
         current_sha = str(getattr(info, "sha", "") or "")
-        private = bool(getattr(info, "private", False))
+        private = info.private
         last = (current_sha, stage, private)
         print(
             "Observed creator Space:",
@@ -311,13 +310,7 @@ def wait_running(api: HfApi, target_sha: str, timeout_seconds: int = 900) -> Non
             private,
             flush=True,
         )
-        if private:
-            api.update_repo_settings(
-                repo_id=SPACE_ID,
-                repo_type="space",
-                private=False,
-            )
-        if current_sha == target_sha and stage == "RUNNING" and not private:
+        if current_sha == target_sha and stage == "RUNNING":
             return
         if current_sha == target_sha and stage in {
             "PAUSED",
@@ -415,7 +408,7 @@ def verify_dependency_observations(payload: dict[str, Any]) -> None:
 
 def publication_parent(api: HfApi, repository: str, token: str, source: str) -> str:
     """Refresh both release heads just before the compare-and-swap publication."""
-    info = api.repo_info(repo_id=SPACE_ID, repo_type="space")
+    info = ensure_destination(api)
     parent = str(getattr(info, "sha", "") or "").lower()
     if len(parent) != 40 or any(c not in "0123456789abcdef" for c in parent):
         raise RuntimeError("destination lacks an exact parent revision")
@@ -845,7 +838,7 @@ def main() -> None:
 
     observed_manifest = live_deploy_manifest()
     if deployment_inputs_match(observed_manifest, deploy_manifest):
-        info = api.repo_info(repo_id=SPACE_ID, repo_type="space")
+        info = ensure_destination(api)
         current_sha = str(getattr(info, "sha", "") or "")
         observed_run_id = str(observed_manifest.get("workflow_run_id") or "")
         if len(current_sha) != 40:

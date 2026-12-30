@@ -16,7 +16,8 @@ MARKER = "szl.anatomy-dependency-observation/v1"
 class ObservationPublicationTest(unittest.TestCase):
     def setUp(self):
         tree = ast.parse((ROOT / "scripts/sync_hf_creator_profile.py").read_text(encoding="utf-8"))
-        names = {"verify_dependency_observations", "publication_parent"}
+        names = {"verify_dependency_observations", "publication_parent",
+                 "ensure_destination", "_hf_error_status"}
         functions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
         self.assertEqual({node.name for node in functions}, names)
         self.ns = {
@@ -94,8 +95,8 @@ class ObservationPublicationTest(unittest.TestCase):
         with self.assertRaises(AssertionError):
             self.check()
 
-    def publish(self, head=PARENT, changed=False):
-        calls = []
+    def publish(self, head=PARENT, changed=False, private=False, space="SZLHOLDINGS/anatomy"):
+        calls = self.calls = []
         def create_commit(**kwargs):
             calls.append(kwargs)
             if changed:
@@ -103,12 +104,22 @@ class ObservationPublicationTest(unittest.TestCase):
             self.assertEqual(kwargs["parent_commit"], PARENT)
             return SimpleNamespace(oid="c" * 40)
         self.ns.update(
-            api=SimpleNamespace(repo_info=lambda **kw: SimpleNamespace(sha=head), create_commit=create_commit),
+            api=SimpleNamespace(
+                repo_info=lambda **kw: SimpleNamespace(sha=head, id=space, private=private),
+                create_commit=create_commit,
+            ),
             repository="szl-holdings/anatomy", github_token="fixture-not-a-credential",
             source_revision=SOURCE, workflow_run_id="123", operations=[],
         )
         exec(compile(ast.Module(body=[self.commit], type_ignores=[]), "<actual publisher commit>", "exec"), self.ns)
         return calls
+
+    def test_actual_publication_refuses_hidden_or_misdirected_parent(self):
+        for fields in ({"private": True}, {"private": None}, {"space": "other/space"}):
+            with self.subTest(fields=fields):
+                with self.assertRaisesRegex(RuntimeError, "HF_PUBLISH_DESTINATION_"):
+                    self.publish(**fields)
+                self.assertEqual(self.calls, [])
 
     def test_actual_publication_uses_exact_destination_parent(self):
         self.assertEqual(len(self.publish()), 1)
