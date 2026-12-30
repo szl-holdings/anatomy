@@ -150,7 +150,7 @@ class HfSyncContractTest(unittest.TestCase):
     def test_public_destination_needs_no_settings_write(self) -> None:
         publisher = self._load_publisher()
         api = Mock()
-        api.repo_info.return_value = SimpleNamespace(private=False)
+        api.repo_info.return_value = SimpleNamespace(id=publisher.SPACE_ID, private=False)
         publisher.ensure_destination(api)
         api.repo_info.assert_called_once_with(
             repo_id="SZLHOLDINGS/anatomy", repo_type="space"
@@ -158,20 +158,59 @@ class HfSyncContractTest(unittest.TestCase):
         api.create_repo.assert_not_called()
         api.update_repo_settings.assert_not_called()
 
-    def test_destination_not_confirmed_public_is_restored(self) -> None:
+    def test_private_unknown_or_misdirected_destination_stops_every_read(self) -> None:
         publisher = self._load_publisher()
-        for private in (True, None):
-            with self.subTest(private=private):
+        space = publisher.SPACE_ID
+        for fields in (
+            None, {}, {"private": False}, {"id": "other/space", "private": False},
+            {"id": space}, {"id": space, "private": None},
+            {"id": space, "private": True}, {"id": space, "private": "false"},
+            {"id": space, "private": 0},
+        ):
+            with self.subTest(fields=fields):
                 api = Mock()
-                api.repo_info.return_value = SimpleNamespace(private=private)
-                publisher.ensure_destination(api)
-                api.repo_info.assert_called_once_with(
-                    repo_id="SZLHOLDINGS/anatomy", repo_type="space"
-                )
+                api.repo_info.return_value = None if fields is None else SimpleNamespace(**fields)
+                expected = ("HF_PUBLISH_DESTINATION_NOT_PUBLIC"
+                            if fields and fields.get("id") == space
+                            else "HF_PUBLISH_DESTINATION_MISMATCH")
+                with self.assertRaisesRegex(RuntimeError, expected):
+                    publisher.ensure_destination(api)
+                with self.assertRaisesRegex(RuntimeError, expected):
+                    publisher.wait_running(api, "a" * 40, timeout_seconds=1)
+                self.assertEqual(api.repo_info.call_count, 2)
+                api.get_space_runtime.assert_not_called()
+                api.restart_space.assert_not_called()
                 api.create_repo.assert_not_called()
-                api.update_repo_settings.assert_called_once_with(
-                    repo_id="SZLHOLDINGS/anatomy", repo_type="space", private=False
-                )
+                api.update_repo_settings.assert_not_called()
+
+    def test_visibility_change_while_waiting_stops_before_restart(self) -> None:
+        publisher = self._load_publisher()
+        api = Mock()
+        api.repo_info.side_effect = [
+            SimpleNamespace(id=publisher.SPACE_ID, private=private, sha="a" * 40)
+            for private in (False, True)
+        ]
+        api.get_space_runtime.return_value = SimpleNamespace(stage="BUILDING")
+        with patch.object(publisher.time, "sleep") as sleep:
+            with self.assertRaisesRegex(RuntimeError, "HF_PUBLISH_DESTINATION_NOT_PUBLIC"):
+                publisher.wait_running(api, "a" * 40)
+        sleep.assert_called_once_with(10)
+        api.get_space_runtime.assert_called_once_with(repo_id=publisher.SPACE_ID)
+        api.restart_space.assert_not_called()
+        api.update_repo_settings.assert_not_called()
+
+    def test_public_running_revision_is_accepted(self) -> None:
+        publisher = self._load_publisher()
+        api = Mock()
+        api.repo_info.return_value = SimpleNamespace(
+            id=publisher.SPACE_ID, private=False, sha="b" * 40
+        )
+        api.get_space_runtime.return_value = SimpleNamespace(stage="RUNNING")
+        with patch.object(publisher.time, "sleep", side_effect=AssertionError("unexpected retry")):
+            publisher.wait_running(api, "b" * 40)
+        api.repo_info.assert_called_once_with(repo_id=publisher.SPACE_ID, repo_type="space")
+        api.update_repo_settings.assert_not_called()
+        api.restart_space.assert_not_called()
 
     def test_runtime_files_are_in_upload_contract(self) -> None:
         for path in (
