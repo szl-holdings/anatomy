@@ -419,7 +419,7 @@ async function poll(){
     try{ const h=await getJSON(ENDPOINTS[k].health,7000); const ok=h&&h.status==='ok'; liveState[k]=ok?'LIVE':'DEGRADED'; if(ok) healthy++; }
     catch(_){ liveState[k]='UNAVAILABLE'; } }));
   sunPulseTarget=0.30+0.35*healthy;
-  let nodes=null, src='SEED · deterministic (no live receipts yet)', ledgerUnavailable=false;
+  let nodes=null, src=null, ledgerUnavailable=false;
   try{ const led=await getLedgerResponse(ENDPOINTS.killinchu.ledger,7000);
     const observed=interpretLedgerObservation(led);
     if(observed.receipts){
@@ -434,6 +434,7 @@ async function poll(){
       src=(ledgerUnavailable?'UNAVAILABLE · killinchu khipu ledger · ':'')+'SEED positions · a11oy Λ='+lam.lambda.toFixed(3)+' (13-axis Trust Score, floor '+(lam.lambda_floor??0.9)+')'; }
   }catch(_){} }
   if(!nodes) nodes=seedConstellation();
+  if(!src) src=ledgerUnavailable?'UNAVAILABLE · killinchu khipu ledger':'SEED · deterministic (no live receipts yet)';
   feedSource=src;
   const ids=nodes.map(n=>n.id).join('|'); const isNew=ids!==prevReceiptIds&&prevReceiptIds!=='';
   renderConstellation(nodes,isNew);
