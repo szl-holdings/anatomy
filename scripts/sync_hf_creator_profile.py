@@ -701,6 +701,34 @@ def reusable_hf_head(api: HfApi, revision: str, source_revision: str, workflow_r
     expected_title = f"hf-sync: source {source_revision} run {workflow_run_id}"
     return str(getattr(head, "title", "")) == expected_title
 
+def checked_publisher(hf_token: str) -> HfApi:
+    """Verify the identity and existing public destination, without writing."""
+    if not hf_token or not hf_token.strip():
+        raise RuntimeError("HF_TOKEN is unavailable")
+    api = HfApi(token=hf_token)
+    try:
+        identity = api.whoami(token=hf_token)
+    except Exception as error:
+        if _is_hf_auth_error(error):
+            raise RuntimeError("HF_PUBLISH_AUTH_UNAVAILABLE") from None
+        raise
+    if not isinstance(identity, dict):
+        raise RuntimeError("HF_PUBLISH_IDENTITY_INVALID")
+    name = identity.get("name") or identity.get("fullname")
+    orgs = identity.get("orgs", [])
+    if not isinstance(name, str) or not name.strip() or not isinstance(orgs, list):
+        raise RuntimeError("HF_PUBLISH_IDENTITY_INVALID")
+    member = any(
+        isinstance(org, dict) and isinstance(org.get("name"), str)
+        and org["name"].lower() == EXPECTED_IDENTITY.lower()
+        for org in orgs
+    )
+    if name.lower() != EXPECTED_IDENTITY.lower() and not member:
+        raise RuntimeError("HF_PUBLISH_IDENTITY_MISMATCH")
+    ensure_destination(api)
+    return api
+
+
 def main() -> None:
     hf_token = os.environ.get("HF_TOKEN", "")
     github_token = os.environ.get("GITHUB_TOKEN", "")
@@ -772,27 +800,7 @@ def main() -> None:
     if not isinstance(pipeline_dependency, dict) or pipeline_dependency.get("source_repository") != "szl-holdings/a11oy":
         raise RuntimeError("Pipeline snapshot lacks its immutable source dependency")
 
-    api = HfApi(token=hf_token)
-    try:
-        identity = api.whoami(token=hf_token)
-    except Exception as error:
-        if _is_hf_auth_error(error):
-            raise RuntimeError("HF_PUBLISH_AUTH_UNAVAILABLE") from None
-        raise
-    identity_name = str(identity.get("name") or identity.get("fullname") or "")
-    # The publisher's authorization property is WRITE ACCESS to the
-    # destination, not the account NAME: the CI secret may be the org
-    # token (identity SZLHOLDINGS) or a personal token of an org member
-    # with write access. Verify access, not identity.
-    orgs = {str(o.get("name", "")).lower() for o in (identity.get("orgs") or [])}
-    is_org_itself = identity_name.lower() == EXPECTED_IDENTITY.lower()
-    is_org_member = EXPECTED_IDENTITY.lower() in orgs
-    if not (is_org_itself or is_org_member):
-        raise RuntimeError(
-            f"publisher is neither {EXPECTED_IDENTITY} nor one of its members: "
-            f"got {identity_name!r} (orgs: {sorted(orgs)})"
-        )
-    ensure_destination(api)
+    api = checked_publisher(hf_token)
 
     deploy_manifest = {
         "schema": "szl.hf-deploy-manifest/v1",
