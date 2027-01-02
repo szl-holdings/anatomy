@@ -18,7 +18,19 @@ function card(handle){
   for(const [name,value] of rows){const dt=document.createElement("dt");dt.textContent=name;const dd=document.createElement("dd");dd.textContent=String(value);dl.append(dt,dd)}
   article.append(dl); return article;
 }
-async function readJson(path){const response=await fetch(path,{cache:"no-store",headers:{Accept:"application/json"}});let body={};try{body=await response.json()}catch{}return {response,body}}
+function markUnavailable(status){
+  setText("state", status==null ? "UNAVAILABLE" : `UNAVAILABLE (${status})`);
+  $("state-dot").className="dot blocked";
+  setText("revision","—"); setText("receipts","—"); setText("patterns","—"); setText("digest","—");
+  setText("returned","0 returned");
+  $("cards").replaceChildren(); $("empty").hidden=false;
+}
+async function readJson(path){
+  const response=await fetch(path,{cache:"no-store",headers:{Accept:"application/json"}});
+  if(!response.ok) return {ok:false,status:response.status,body:{}};
+  let body={}; try{body=await response.json()}catch{return {ok:false,status:response.status,body:{}}}
+  return {ok:true,status:response.status,body:body&&typeof body==="object"?body:{}};
+}
 async function refresh(){
   const code=$("error-code").value.trim();
   const suffix=code?`?limit=100&error_code=${encodeURIComponent(code)}`:"?limit=100";
@@ -26,6 +38,8 @@ async function refresh(){
     readJson("/api/anatomy/v1/refinement/status"),
     readJson(`/api/anatomy/v1/refinement/patterns${suffix}`),
   ]);
+  if(!statusResult.ok){ markUnavailable(statusResult.status); return; }
+  if(!patternResult.ok){ markUnavailable(patternResult.status); return; }
   const status=statusResult.body||{}; const patterns=patternResult.body||{};
   setText("state",`${status.state||"UNAVAILABLE"} · ${status.ready?"source-bound":"fail-closed"}`);
   $("state-dot").className=`dot ${status.ready?"ready":"blocked"}`;
