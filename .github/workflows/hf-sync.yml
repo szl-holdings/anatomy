@@ -24,8 +24,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
-      HF_TOKEN: ${{ secrets.HF_TOKEN }}
-      GITHUB_TOKEN: ${{ github.token }}
       HF_HUB_DISABLE_TELEMETRY: "1"
     steps:
       - name: Harden runner
@@ -69,14 +67,14 @@ jobs:
           node --check refinement-lab.js
           node --test tests/test_dependency_observations.cjs tests/test_modal_focus.cjs tests/test_instrument_dock.cjs
 
-      - name: Fail closed if Hugging Face credential is absent
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -n "${HF_TOKEN:-}" || { echo "::error::HF_TOKEN absent"; exit 2; }
-          echo "::add-mask::$HF_TOKEN"
+      - name: Check publisher identity and public destination before materialization
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python -I -B scripts/check_hf_publisher.py
 
       - name: Materialize exact public Second Brain and refinement memory
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           python scripts/materialize_second_brain.py --output .runtime/second-brain
           python scripts/materialize_refinement_memory.py --allow-unavailable
@@ -92,6 +90,9 @@ jobs:
           -W error::pytest.PytestUnhandledCoroutineWarning tests
 
       - name: Publish and verify SZLHOLDINGS/anatomy
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: python scripts/sync_hf_creator_profile.py
 
       - name: Verify source-bound refinement observatory readback

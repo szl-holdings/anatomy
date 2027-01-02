@@ -546,6 +546,9 @@ FILTER_LINE = f"          -W {COROUTINE_FILTER} tests\n"
 FULL_COMMAND = f"python -m pytest -q -p no:cacheprovider -W {COROUTINE_FILTER} tests"
 PUBLISH_STEP = (
     "      - name: Publish and verify SZLHOLDINGS/anatomy\n"
+    "        env:\n"
+    "          HF_TOKEN: ${{ secrets.HF_TOKEN }}\n"
+    "          GITHUB_TOKEN: ${{ github.token }}\n"
     "        run: python scripts/sync_hf_creator_profile.py\n"
 )
 
