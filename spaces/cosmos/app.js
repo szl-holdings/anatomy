@@ -27,6 +27,7 @@ import { EffectComposer }   from 'three/addons/postprocessing/EffectComposer.js'
 import { RenderPass }       from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass }  from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass }       from 'three/addons/postprocessing/OutputPass.js';
+import { interpretLedgerObservation } from './ledger-observation.js';
 
 const motionPreference=window.matchMedia('(prefers-reduced-motion: reduce)');
 let REDUCED=motionPreference.matches;
@@ -405,6 +406,11 @@ let liveState={ a11oy:'…', killinchu:'…' }; let feedSource='SEED', lastLambd
 const ticker=[];
 async function getJSON(url, ms){ const ctrl=new AbortController(); const t=setTimeout(()=>ctrl.abort(), ms||7000);
   try{ const r=await fetch(url,{ signal:ctrl.signal, headers:{accept:'application/json'} }); if(!r.ok) throw new Error('HTTP '+r.status); return await r.json(); } finally { clearTimeout(t); } }
+async function getLedgerResponse(url, ms){ const ctrl=new AbortController(); const t=setTimeout(()=>ctrl.abort(), ms||7000);
+  try{ const r=await fetch(url,{ signal:ctrl.signal, headers:{accept:'application/json'} });
+    let body=null; try{ body=await r.json(); }catch(_){ body=null; }
+    return { httpOk:r.ok, httpStatus:r.status, body };
+  } finally { clearTimeout(t); } }
 function pushTicker(line){ ticker.unshift(line); if(ticker.length>4) ticker.pop(); paintTicker(); }
 let prevReceiptIds='';
 async function poll(){
@@ -413,22 +419,26 @@ async function poll(){
     try{ const h=await getJSON(ENDPOINTS[k].health,7000); const ok=h&&h.status==='ok'; liveState[k]=ok?'LIVE':'DEGRADED'; if(ok) healthy++; }
     catch(_){ liveState[k]='UNAVAILABLE'; } }));
   sunPulseTarget=0.30+0.35*healthy;
-  let nodes=null, src='SEED · deterministic (no live receipts yet)';
-  try{ const led=await getJSON(ENDPOINTS.killinchu.ledger,7000);
-    if(led&&Array.isArray(led.nodes)&&led.nodes.length){
-      nodes=led.nodes.map((n,i)=>({ id:(n.digest||('k'+i)).slice(0,16), prev:(n.parents&&n.parents[0])?String(n.parents[0]).slice(0,16):null, lambda:Number.isFinite(n.lambda)?n.lambda:null, source:'LIVE' }));
-      src='LIVE · killinchu khipu ledger ('+nodes.length+' receipts · '+(led.slsa||'SLSA L1')+')';
-    } else if(led&&Array.isArray(led.nodes)){ src='LIVE ledger reachable · 0 receipts (in-memory, non-persistent) · showing SEED'; }
-  }catch(_){}
+  let nodes=null, src=null, ledgerUnavailable=false;
+  try{ const led=await getLedgerResponse(ENDPOINTS.killinchu.ledger,7000);
+    const observed=interpretLedgerObservation(led);
+    if(observed.receipts){
+      nodes=observed.nodes.map((n,i)=>({ id:(n.digest||('k'+i)).slice(0,16), prev:(n.parents&&n.parents[0])?String(n.parents[0]).slice(0,16):null, lambda:Number.isFinite(n.lambda)?n.lambda:null, source:'receipt' }));
+      src=observed.label;
+    } else if(observed.empty){
+      src=observed.label;
+    } else { ledgerUnavailable=true; src=observed.label; }
+  }catch(_){ ledgerUnavailable=true; src='UNAVAILABLE · killinchu khipu ledger'; }
   if(!nodes){ try{ const lam=await getJSON(ENDPOINTS.a11oy.lambda,7000);
     if(lam&&typeof lam.lambda==='number'){ lastLambda=lam.lambda; nodes=seedConstellation().map(n=>({ ...n, lambda:lam.lambda, source:'SEED+liveΛ' }));
-      src='SEED positions · LIVE a11oy Λ='+lam.lambda.toFixed(3)+' (13-axis Trust Score, floor '+(lam.lambda_floor??0.9)+')'; }
+      src=(ledgerUnavailable?'UNAVAILABLE · killinchu khipu ledger · ':'')+'SEED positions · a11oy Λ='+lam.lambda.toFixed(3)+' (13-axis Trust Score, floor '+(lam.lambda_floor??0.9)+')'; }
   }catch(_){} }
   if(!nodes) nodes=seedConstellation();
+  if(!src) src=ledgerUnavailable?'UNAVAILABLE · killinchu khipu ledger':'SEED · deterministic (no live receipts yet)';
   feedSource=src;
   const ids=nodes.map(n=>n.id).join('|'); const isNew=ids!==prevReceiptIds&&prevReceiptIds!=='';
   renderConstellation(nodes,isNew);
-  if(isNew){ const top=nodes[0]; pushTicker((top.source.startsWith('LIVE')?'◆ LIVE':'◇ seed')+' '+(top.id||'').slice(0,10)+' · Λ '+(Number.isFinite(top.lambda)?top.lambda.toFixed(2):'unknown')+' · '+verdictOf(top.lambda).toUpperCase()); }
+  if(isNew){ const top=nodes[0]; pushTicker((top.source==='receipt'?'◆ receipt':'◇ seed')+' '+(top.id||'').slice(0,10)+' · Λ '+(Number.isFinite(top.lambda)?top.lambda.toFixed(2):'unknown')+' · '+verdictOf(top.lambda).toUpperCase()); }
   prevReceiptIds=ids; paintHUD();
 }
 function paintHUD(){

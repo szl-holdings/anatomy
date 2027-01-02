@@ -116,6 +116,8 @@ class RefinementObservatoryContractTests(unittest.TestCase):
         css = (ROOT / "refinement-lab.css").read_text(encoding="utf-8")
         self.assertIn("Alloy Refinement Observatory", html)
         self.assertIn("/api/anatomy/v1/refinement/status", js)
+        self.assertIn("response.ok", js)
+        self.assertIn("UNAVAILABLE (", js)
         self.assertIn("textContent", js)
         self.assertNotIn("innerHTML", js)
         self.assertIn("@media(max-width:480px)", css)
